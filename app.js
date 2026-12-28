@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.2.0.6
+   KBL 경영 — v1.2.1
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.0.6';
+  var VERSION = 'v1.2.1';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -81,8 +81,39 @@
   ];
   var POS_NAME = { G: '가드', F: '포워드', C: '센터' };
 
+  // v1.2.1: 벤치 7인 (중간 교체 출전 로테이션) — 포지션 제한 없음 · 선발 5인과 중복 불가
+  var BENCH_SLOTS = 7;
+  var BENCH_POWER_W = 0.06;                                       // 벤치 평균 OVR 일부를 경기 시뮬 전력에 보너스 (최대 약 +3.6)
+  // v1.2.1: 📅 출석체크 7일 주기 보상표 (7일 완주 후 다음날 Day1부터 다시)
+  var ATTEND_REWARDS = [
+    { pt: 2000 },
+    { tc: [0, 0, 2, 0, 0, 0] },
+    { pt: 3000 },
+    { hc: [0, 0, 2, 0, 0, 0] },
+    { pt: 5000 },
+    { tc: [0, 0, 0, 1, 0, 0] },
+    { scoutTicket: 1 }
+  ];
+  // v1.2.1: 🎆 2027 새해맞이 이벤트 — 실제 날짜 기준 기간 내 1회 참여 보상
+  var NEWYEAR_EVENT = {
+    start: '2026-12-28', end: '2027-01-07',
+    reward: { pt: 20270, cash: 20270000, cube: 1, scoutTicket: 1 }
+  };
+
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.1', date: '2026-12-28', title: '벤치 7인 로테이션 · 새해맞이 이벤트 · 출석체크 · 서브 화면 분리',
+      items: [
+        '🔄 <b>벤치 7인</b> — 라인업 화면에 <b>선발 5인 + 벤치 7자리</b>를 추가했습니다. 벤치에는 <b>포지션 제한 없이</b> 아무 카드나(조커 제외) 넣을 수 있고, 선발 카드와 같은 카드를 동시에 넣을 수 없습니다. 벤치 자리를 누르면 보유 카드 목록이 열리고, 다른 벤치 자리의 선수를 고르면 서로 바뀝니다. <b>⚡ 자동 편성</b>은 선발을 채운 뒤 남은 최고 OVR 카드로 벤치까지 채웁니다.',
+        '🏀 <b>경기 중 교체 출전</b> — 벤치 7명이 경기 중 로테이션으로 출전합니다. 선발은 28~34분, 벤치는 각 6~12분(팀 합계 200분)을 뛰고 박스스코어에 <b>출전 시간</b>과 함께 모두 기록됩니다. 벤치 OVR이 낮으면 공격·리바운드·어시 기여가 자연스럽게 줄어듭니다. 경기 결과 창에 <b>「🔄 벤치: OO 10점 …」</b> 요약이 표시됩니다.',
+        '⚡ <b>전력</b> — 내 팀 전력 = 선발 5인 평균 OVR + 세트덱(그대로)에, 시뮬레이션에서만 <b>벤치 보너스</b>(벤치 평균 OVR·인원 비례, 최대 약 +3.6)가 소폭 더해집니다. 리그·포스트시즌 경기 모두 적용됩니다.',
+        '🎆 <b>2027 새해맞이 이벤트</b> — 별도 전체 화면! (2026-12-28 ~ 2027-01-07) 밤하늘·폭죽 연출과 함께 <b>참여 보상 1회</b>: 포인트 20,270 + 자금 ₩2,027만 + 💠 홀로그램 큐브 ×1 + 🎟 스카우트권 ×1. 홈 배너 · 이벤트 탭에서 들어갑니다.',
+        '📅 <b>출석체크</b> — 별도 전체 화면! 하루 1회 출석하고 7일 주기 보상판(Day1~Day7: P 2,000 / 훈련 2★ ×2 / P 3,000 / 강화 2★ ×2 / P 5,000 / 훈련 3★ ×1 / 🎟 스카우트권 ×1)을 받습니다. 7일 완주 후 다음날 Day1부터 다시 시작, 연속 출석 일수와 초기화까지 남은 시간을 표시합니다.',
+        '📄 <b>서브 화면 분리</b> — 🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 🎫 패스를 모달이 아닌 <b>전체 화면(page)</b>으로 옮겼습니다(상단 <b>← 뒤로</b> 버튼). 기존의 선택·확인·연출 동작은 그대로입니다.',
+        '💾 <b>저장</b> — <code>save.bench</code>(7칸) · <code>save.attend</code> · <code>save.newyear</code> 추가. v1.2.0.6 저장(bench 없음)은 불러올 때 남은 최고 OVR 카드로 벤치를 자동 편성합니다. 소모·중복된 카드는 방어합니다.'
+      ]
+    },
     {
       version: 'v1.2.0.6', date: '2026-12-28', title: '아마추어 3리그 이상 포스트시즌 — 4강 · 결승',
       items: [
@@ -741,8 +772,8 @@
     return 1 / (1 + Math.exp(-1.702 * m / 7.07));
   }
   function simulateGame(homeCode, awayCode) {
-    var hp = (save && homeCode === save.teamCode) ? lineup().power : aiPower(homeCode);
-    var ap = (save && awayCode === save.teamCode) ? lineup().power : aiPower(awayCode);
+    var hp = (save && homeCode === save.teamCode) ? mySimPower() : aiPower(homeCode);
+    var ap = (save && awayCode === save.teamCode) ? mySimPower() : aiPower(awayCode);
     var hcond = (Math.random() * 2 - 1) * 6, acond = (Math.random() * 2 - 1) * 6;
     var d = (hp + hcond) - (ap + acond);
     var m = TEAM_POWER_K * d + HOME_COURT;
@@ -1023,25 +1054,48 @@
     return null;
   }
 
-  function makeBoxScore(teamScore, lineupArr) {
-    var rows = [];
-    for (var i = 0; i < lineupArr.length; i++) {
+  // v1.2.1: 박스스코어 — 선발 5인 + 벤치 7인 로테이션 출전 (총 200분 = 40분×5)
+  // 선발 28~34분 · 벤치 각 6~12분, 출전 시간 비중만큼 득점·리바운드·어시 배분 (낮은 OVR은 자연스레 적게 기여)
+  function makeBoxScore(teamScore, lineupArr, benchArr) {
+    var rows = [], i, j;
+    for (i = 0; i < lineupArr.length; i++) {
       var c = lineupArr[i].card, calc = lineupArr[i].calc, src = calc.src;
-      rows.push({ uid: c.uid, name: src.name, pos: src.pos, ovr: calc.ovr, star: c.star, type: c.type, pts: 0, reb: 0, ast: 0, calc: calc });
+      rows.push({ uid: c.uid, name: src.name, pos: src.pos, ovr: calc.ovr, star: c.star, type: c.type, calc: calc, bench: false, mins: 0 });
     }
-    var wPts = [], wReb = [], wAst = [], j;
+    var bArr = (benchArr instanceof Array) ? benchArr : [];
+    for (i = 0; i < bArr.length; i++) {
+      var bc = bArr[i].card, bcalc = bArr[i].calc, bsrc = bcalc.src;
+      rows.push({ uid: bc.uid, name: bsrc.name, pos: bsrc.pos, ovr: bcalc.ovr, star: bc.star, type: bc.type, calc: bcalc, bench: true, mins: 0 });
+    }
+    var nStart = lineupArr.length, nBench = bArr.length;
+    // 벤치 출전 시간 (6~12분) — 합이 58분을 넘으면 비례 축소 → 선발이 최소 28분가량 확보
+    var bRaw = [], bSum = 0;
+    for (i = 0; i < nBench; i++) { var bm = 6 + Math.random() * 6; bRaw.push(bm); bSum += bm; }
+    if (bSum > 58) { var bsc = 58 / bSum; bSum = 0; for (i = 0; i < nBench; i++) { bRaw[i] *= bsc; bSum += bRaw[i]; } }
+    if (nStart > 0) {
+      var startTotal = Math.max(nStart * 24, 200 - bSum);
+      var sRaw = [], sSum = 0;
+      for (i = 0; i < nStart; i++) { var sm = 28 + Math.random() * 6; sRaw.push(sm); sSum += sm; }
+      var sScale = startTotal / sSum, sNow = 0;
+      for (i = 0; i < nStart; i++) { sRaw[i] = clamp(sRaw[i] * sScale, 26, 36); sNow += sRaw[i]; }
+      var sAdj = (startTotal - sNow) / nStart;
+      for (i = 0; i < nStart; i++) rows[i].mins = r1(sRaw[i] + sAdj);
+    }
+    for (i = 0; i < nBench; i++) rows[nStart + i].mins = r1(bRaw[i]);
+    var wPts = [], wReb = [], wAst = [];
     for (j = 0; j < rows.length; j++) {
       var r = rows[j];
-      wPts.push(Math.pow(Math.max(1, r.ovr), 2.2) * (r.pos === 'G' ? 1.06 : 1) * (0.72 + Math.random() * 0.56));
-      wReb.push(Math.pow(r.calc.final.rb, 2) * (r.pos === 'C' ? 1.55 : (r.pos === 'F' ? 1.05 : 0.55)) * (0.72 + Math.random() * 0.56));
-      wAst.push(Math.pow(r.calc.final.ps, 2) * (r.pos === 'G' ? 1.6 : (r.pos === 'F' ? 1.0 : 0.65)) * (0.72 + Math.random() * 0.56));
+      var mf = Math.pow(Math.max(1, r.mins) / 32, 1.05);
+      wPts.push(Math.pow(Math.max(1, r.ovr), 2.2) * (r.pos === 'G' ? 1.06 : 1) * mf * (0.72 + Math.random() * 0.56));
+      wReb.push(Math.pow(r.calc.final.rb, 2) * (r.pos === 'C' ? 1.55 : (r.pos === 'F' ? 1.05 : 0.55)) * mf * (0.72 + Math.random() * 0.56));
+      wAst.push(Math.pow(r.calc.final.ps, 2) * (r.pos === 'G' ? 1.6 : (r.pos === 'F' ? 1.0 : 0.65)) * mf * (0.72 + Math.random() * 0.56));
     }
     var pts = distribute(teamScore, wPts);
     var reb = distribute(30 + randInt(13), wReb);
     var ast = distribute(14 + randInt(12), wAst);
     var out = [];
     for (j = 0; j < rows.length; j++) {
-      out.push({ uid: rows[j].uid, name: rows[j].name, pos: rows[j].pos, ovr: rows[j].ovr, star: rows[j].star, type: rows[j].type, pts: pts[j], reb: reb[j], ast: ast[j] });
+      out.push({ uid: rows[j].uid, name: rows[j].name, pos: rows[j].pos, ovr: rows[j].ovr, star: rows[j].star, type: rows[j].type, pts: pts[j], reb: reb[j], ast: ast[j], mins: rows[j].mins, bench: !!rows[j].bench });
     }
     return out;
   }
@@ -1057,6 +1111,9 @@
       res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0, cube: 0, joker: [0, 0, 0, 0, 0, 0] },
       roster: [], dex: [],
       lineup: [null, null, null, null, null],
+      bench: [null, null, null, null, null, null, null],
+      attend: { lastDate: '', streak: 0, total: 0 },
+      newyear: { claimed: false, claimedDate: '' },
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
       pass: { weekly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' }, monthly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' } },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
@@ -1176,6 +1233,17 @@
 
     // v1.0.1: 선발 라인업 (없으면 포지션별 최고 OVR 자동 편성, 깨진 값은 방어)
     o.lineup = normalizeLineupArr(o.roster, o.lineup);
+    // v1.2.1: 벤치 7인 — 없는 저장(v1.2.0.6 이하)은 남은 최고 OVR로 자동 편성, 깨진 값·중복·소모 카드는 방어
+    var benchLegacy = !(o.bench instanceof Array);
+    o.bench = normalizeBenchArr(o.roster, benchLegacy ? null : o.bench, o.lineup, benchLegacy);
+    // v1.2.1: 출석체크 · 새해 이벤트 상태
+    if (!o.attend || typeof o.attend !== 'object') o.attend = { lastDate: '', streak: 0, total: 0 };
+    o.attend.lastDate = typeof o.attend.lastDate === 'string' ? o.attend.lastDate : '';
+    o.attend.streak = Math.max(0, Math.floor(Number(o.attend.streak) || 0));
+    o.attend.total = Math.max(0, Math.floor(Number(o.attend.total) || 0));
+    if (!o.newyear || typeof o.newyear !== 'object') o.newyear = { claimed: false, claimedDate: '' };
+    o.newyear.claimed = !!o.newyear.claimed;
+    o.newyear.claimedDate = typeof o.newyear.claimedDate === 'string' ? o.newyear.claimedDate : '';
     return o;
   }
 
@@ -1215,6 +1283,9 @@
         if (row.teamId === team.id) addCard(row.id, DATA.liveKey, 'live', 1);
       }
     }
+    // v1.2.1: 새 저장은 선발 5인 + 벤치 7인을 자동 편성해 둔다
+    save.lineup = autoLineupArr(save.roster);
+    save.bench = normalizeBenchArr(save.roster, null, save.lineup, true);
     return save;
   }
 
@@ -1420,21 +1491,68 @@
   }
   function autoLineupArr(roster) { return normalizeLineupArr(roster, null); }
 
+  /* ---- 벤치 7인 (v1.2.1: 포지션 제한 없음 · 선발 5인과 중복 불가 · 조커 제외) ---- */
+  // raw 중 유효한 자리만 남긴다(소모·중복·선발과 겹침·모르는 uid → 빈 자리). fill=true면 빈 자리를 남은 최고 OVR로 채운다.
+  function normalizeBenchArr(roster, raw, lineupArr, fill) {
+    var arr = [], i;
+    var byUid = {};
+    for (i = 0; i < roster.length; i++) byUid[roster[i].uid] = roster[i];
+    var used = {};
+    if (lineupArr instanceof Array) for (i = 0; i < lineupArr.length && i < 5; i++) if (lineupArr[i]) used[lineupArr[i]] = true;
+    for (i = 0; i < BENCH_SLOTS; i++) {
+      var uid = (raw instanceof Array && typeof raw[i] === 'string') ? raw[i] : null;
+      var c = uid ? byUid[uid] : null;
+      if (!c || used[c.uid] || !cardSrc(c)) { arr.push(null); continue; }
+      used[c.uid] = true;
+      arr.push(uid);
+    }
+    if (fill) {
+      var pool = sortLineupPool(roster);
+      var pi = 0;
+      for (i = 0; i < BENCH_SLOTS; i++) {
+        if (arr[i]) continue;
+        var pick = null;
+        while (pi < pool.length) {
+          var cand = pool[pi++];
+          if (!used[cand.card.uid]) { pick = cand; break; }
+        }
+        if (!pick) break;
+        arr[i] = pick.card.uid;
+        used[pick.card.uid] = true;
+      }
+    }
+    return arr;
+  }
+  function autoBenchArr(roster, lineupArr) { return normalizeBenchArr(roster, null, lineupArr, true); }
+
   // save.lineup을 유효한 상태로 맞춘다 (선수 소모·포지션 불일치 등이 있으면 그 자리만 자동 보충).
   function repairLineup() {
     if (!save) return [null, null, null, null, null];
     save.lineup = normalizeLineupArr(save.roster, save.lineup);
     return save.lineup;
   }
+  // v1.2.1: save.bench를 유효한 상태로 맞춘다 (빈 자리는 그대로 둔다 — 사용자가 일부러 비울 수 있음)
+  function repairBench() {
+    if (!save) return [null, null, null, null, null, null, null];
+    if (!(save.bench instanceof Array)) save.bench = autoBenchArr(save.roster, save.lineup);
+    else save.bench = normalizeBenchArr(save.roster, save.bench, save.lineup, false);
+    return save.bench;
+  }
+  function benchUidMap() {
+    var map = {}, bch = repairBench();
+    for (var i = 0; i < bch.length; i++) if (bch[i]) map[bch[i]] = i;
+    return map;
+  }
 
   var _lineupCache = { key: '', val: null };
   function lineup() {
-    if (!save) return { lineup: [], all: [], ovrSum: 0, ovrAvg: 0, count: 0, set: calcSetDeck([]), power: 0, complete: false };
+    if (!save) return { lineup: [], bench: [], benchCount: 0, benchAvg: 0, benchBonus: 0, all: [], ovrSum: 0, ovrAvg: 0, count: 0, set: calcSetDeck([]), power: 0, complete: false };
     var lu = repairLineup();
+    var bch = repairBench();
     var i;
     var sig = '';
     for (i = 0; i < save.roster.length; i++) sig += save.roster[i].uid + '.' + save.roster[i].star + '.' + save.roster[i].enh + '.' + save.roster[i].trainLv + '.' + save.roster[i].limitLv + ';';
-    var key = save.createdAt + '|' + save.seasonNo + '|lu:' + lu.join(',') + '|' + sig.length + '|' + sig.slice(0, 4000) + '|' + sig.slice(-200);
+    var key = save.createdAt + '|' + save.seasonNo + '|lu:' + lu.join(',') + '|bc:' + bch.join(',') + '|' + sig.length + '|' + sig.slice(0, 4000) + '|' + sig.slice(-200);
     if (_lineupCache.key === key && _lineupCache.val) return _lineupCache.val;
     var all = sortLineupPool(save.roster);
     var byUid = {};
@@ -1454,11 +1572,24 @@
     var ovrAvg = n ? r1(ovrSum / n) : 0;
     var set = calcSetDeck(starters);
     var power = r1(ovrAvg + set.totalBonus);
-    var val = { lineup: starters, all: all, ovrSum: ovrSum, ovrAvg: ovrAvg, count: n, set: set, power: power, complete: n === 5 };
+    // v1.2.1: 벤치 7인 — 평균 OVR에 비례해 시뮬 전력에 소폭 보너스 (전력 공식 자체는 유지)
+    var bench = [], benchOvrSum = 0;
+    for (i = 0; i < BENCH_SLOTS; i++) {
+      var bi = bch[i] ? byUid[bch[i]] : null;
+      if (!bi) continue;
+      bench.push({ idx: i, card: bi.card, calc: bi.calc, ovr: bi.calc.ovr, pos: bi.calc.src.pos });
+      benchOvrSum += bi.calc.ovr;
+    }
+    var benchCount = bench.length;
+    var benchAvg = benchCount ? r1(benchOvrSum / benchCount) : 0;
+    var benchBonus = benchCount ? r1(Math.max(0, benchAvg - 30) * BENCH_POWER_W * (benchCount / BENCH_SLOTS)) : 0;
+    var val = { lineup: starters, bench: bench, benchCount: benchCount, benchAvg: benchAvg, benchBonus: benchBonus, simPower: r1(power + benchBonus), all: all, ovrSum: ovrSum, ovrAvg: ovrAvg, count: n, set: set, power: power, complete: n === 5 };
     _lineupCache = { key: key, val: val };
     return val;
   }
   function myPower() { return lineup().power; }
+  // v1.2.1: 경기 시뮬레이션에 쓰는 내 팀 전력 = 선발 평균 + 세트덱 + 벤치 보너스(소폭)
+  function mySimPower() { var L = lineup(); return r1(L.power + L.benchBonus); }
   function teamPowerFor(code) { return save && code === save.teamCode ? myPower() : aiPower(code); }
   function leaguePowers() {
     var out = {};
@@ -1497,18 +1628,50 @@
       arr[slotIdx] = uid;
     }
     save.lineup = normalizeLineupArr(save.roster, arr);
+    // v1.2.1: 선발이 된 카드가 벤치에 남아 있지 않도록 정리
+    if (save.bench instanceof Array) save.bench = normalizeBenchArr(save.roster, save.bench, save.lineup, false);
     saveGame();
     var msg = from >= 0 ? (slot.name + ' ↔ ' + LINEUP_SLOTS[from].name + ' 스왑: ' + src.name + ' · ' + (outName || '빈 자리')) : (slot.name + ' 선발: ' + src.name + ' (' + slot.pos + ' · OVR ' + cardCalc(c).ovr + ')');
     return { ok: true, msg: msg, swapped: from >= 0, fromSlot: from };
   }
 
-  // 포지션별 최고 OVR로 선발 5인 자동 편성
+  // 포지션별 최고 OVR로 선발 5인 자동 편성 + v1.2.1: 남은 최고 OVR로 벤치 7인까지 채우기
   function actAutoLineup() {
     if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
     save.lineup = autoLineupArr(save.roster);
+    save.bench = autoBenchArr(save.roster, save.lineup);
     saveGame();
     var L = lineup();
-    return { ok: true, msg: '⚡ 자동 편성 완료 — 선발 평균 OVR ' + fmtAb(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = 전력 ' + fmtAb(L.power), lineup: L };
+    return { ok: true, msg: '⚡ 자동 편성 완료 — 선발 평균 OVR ' + fmtAb(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = 전력 ' + fmtAb(L.power) + ' · 벤치 ' + L.benchCount + '인 (평균 OVR ' + fmtAb(L.benchAvg) + ')', lineup: L };
+  }
+
+  // v1.2.1: 벤치 자리(0~6)에 선수를 넣는다. 선발 카드는 불가, 다른 벤치 자리에 있으면 스왑. 포지션 제한 없음.
+  function actBenchPick(benchIdx, uid) {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    if (!(benchIdx >= 0 && benchIdx < BENCH_SLOTS)) return { ok: false, msg: '알 수 없는 벤치 자리입니다.' };
+    var c = findCard(uid);
+    if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
+    var src = cardSrc(c);
+    if (!src) return { ok: false, msg: '카드 정보를 찾을 수 없습니다.' };
+    var lu = repairLineup();
+    for (var i = 0; i < 5; i++) if (lu[i] === uid) return { ok: false, msg: '선발 5인에 있는 선수는 벤치에 넣을 수 없습니다. 선발 자리를 먼저 바꿔 주세요.' };
+    var arr = repairBench().slice();
+    if (arr[benchIdx] === uid) return { ok: true, msg: src.name + ' 선수는 이미 벤치 ' + (benchIdx + 1) + '번 자리입니다.', same: true };
+    var from = -1;
+    for (i = 0; i < BENCH_SLOTS; i++) if (arr[i] === uid) from = i;
+    var outName = '';
+    if (from >= 0) {
+      var outCard = arr[benchIdx] ? findCard(arr[benchIdx]) : null;
+      arr[from] = arr[benchIdx];
+      arr[benchIdx] = uid;
+      outName = outCard ? cardSrc(outCard).name : '';
+    } else {
+      arr[benchIdx] = uid;
+    }
+    save.bench = normalizeBenchArr(save.roster, arr, save.lineup, false);
+    saveGame();
+    var msg = from >= 0 ? ('벤치 ' + (from + 1) + ' ↔ 벤치 ' + (benchIdx + 1) + ' 스왑: ' + src.name + ' · ' + (outName || '빈 자리')) : ('벤치 ' + (benchIdx + 1) + ': ' + src.name + ' (' + src.pos + ' · OVR ' + cardCalc(c).ovr + ')');
+    return { ok: true, msg: msg, swapped: from >= 0, fromSlot: from };
   }
 
   // 자리 선택 모달에 보여 줄 후보 (그 포지션 카드, 없으면 전체) — OVR 순
@@ -1520,6 +1683,13 @@
     var pool = sortLineupPool(save.roster);
     if (flex) return pool;
     return pool.filter(function (it) { return it.calc.src.pos === slot.pos; });
+  }
+  // v1.2.1: 벤치 자리 후보 — 선발 5인을 뺀 모든 보유 카드(포지션 무관) · OVR 순
+  function benchPickCandidates() {
+    if (!save) return [];
+    var lu = repairLineup(), used = {};
+    for (var i = 0; i < lu.length; i++) if (lu[i]) used[lu[i]] = true;
+    return sortLineupPool(save.roster).filter(function (it) { return !used[it.card.uid]; });
   }
   function setDeckText(L) {
     if (!L || !L.set || !L.set.teamId || L.set.totalBonus <= 0) {
@@ -2335,7 +2505,7 @@
       var us = home ? mr.hs : mr.as, them = home ? mr.as : mr.hs;
       var win = us > them;
       var L = lineup();
-      var box = makeBoxScore(us, L.lineup);
+      var box = makeBoxScore(us, L.lineup, L.bench);
       var reward = grantMatchReward(win);
       var condDelta = home ? mySim.hcond : mySim.acond;
       var condText = Math.abs(condDelta) < 2 ? '보통' : (condDelta > 0 ? '좋음' : '나쁨');
@@ -2499,7 +2669,7 @@
     var us = home ? myGame.hs : myGame.as, them = home ? myGame.as : myGame.hs;
     var win = us > them;
     var L = lineup();
-    var box = makeBoxScore(us, L.lineup);
+    var box = makeBoxScore(us, L.lineup, L.bench);
     var reward = grantMatchReward(win);
     var condDelta = home ? myGame.condH : myGame.condA;
     var condText = Math.abs(condDelta) < 2 ? '보통' : (condDelta > 0 ? '좋음' : '나쁨');
@@ -2539,6 +2709,7 @@
     save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], done: false, champion: null, prize: null, po: null };
     saveGame();
     ui.modal = null; ui.confirmBack = null; ui.afterClose = null;
+    ui.page = null;
     ui.tab = 'league';
     renderModal();
     render();
@@ -2549,7 +2720,7 @@
      11. UI 상태
      --------------------------------------------------------------- */
   var ui = {
-    tab: 'home', posFilter: 'ALL', typeFilter: 'ALL', sortBy: 'ovr', rosterLimit: 48,
+    tab: 'home', page: null, posFilter: 'ALL', typeFilter: 'ALL', sortBy: 'ovr', rosterLimit: 48,
     onboardName: '', onboardTeam: null, loadNotice: null, helpTab: 'guide',
     modal: null, confirmBack: null, afterClose: null,
     trainSel: [0, 0, 0, 0, 0, 0], enhSel: { cards: [0, 0, 0, 0, 0, 0], dups: [], joker: false }, lbSel: { lc: 0, dups: [] },
@@ -2741,7 +2912,10 @@
       foot = '<div class="pcard-foot"><span class="skill-mini">🎯 ' + esc(calc.skill.name) + ' Lv.' + calc.skill.lv + '</span>'
         + (dupCount > 1 ? '<span class="dupchip">×' + dupCount + '</span>' : '') + '</div>';
     }
-    return cardShellHTML(c, calc, undefined, { foot: foot, tag: isStarter ? '선발' : '', tagCls: isStarter ? 'is-starter' : '' });
+    // v1.2.1: 선발(true) · 벤치('벤치') 배지
+    var tag = isStarter === true ? '선발' : (isStarter === '벤치' ? '벤치' : '');
+    var tagCls = isStarter === true ? 'is-starter' : (isStarter === '벤치' ? 'is-bench' : '');
+    return cardShellHTML(c, calc, undefined, { foot: foot, tag: tag, tagCls: tagCls });
   }
 
   function starterUidMap() {
@@ -2849,6 +3023,175 @@
     var hr = byId('hdRank'); if (hr) hr.textContent = curRankInfo().name;
   }
 
+  /* ---------------------------------------------------------------
+     15-b. 서브 화면(page) · 출석체크 · 새해 이벤트 (v1.2.1)
+     --------------------------------------------------------------- */
+  function subpageHeadHTML(title, sub) {
+    return '<section class="page-head subpage-head"><div class="subpage-bar"><button type="button" class="btn btn-ghost btn-sm page-back" data-act="page-back">← 뒤로</button></div>'
+      + '<h1>' + title + '</h1>' + (sub ? '<p class="page-sub">' + sub + '</p>' : '') + '</section>';
+  }
+  // 국가대표 소집 · BEST5 영입 · 패스 화면에서 액션 후 다시 그리기 (페이지면 페이지, 아니면 모달)
+  function refreshSub() {
+    if (ui.page) render(true);
+    else renderModal();
+  }
+
+  function passPageHTML() {
+    return subpageHeadHTML('🎫 패스', '주간 · 월간 패스 — 게임 자금으로 구매 · 매일 1회 보상')
+      + '<div class="subpage-body">' + passSectionHTML() + '</div>';
+  }
+
+  /* ---- 📅 출석체크 (하루 1회 · 실제 날짜 YYYY-MM-DD · 7일 주기 보상판) ---- */
+  function attendYesterStr(now) { return passTodayStr(new Date((now || Date.now()) - 86400000)); }
+  function attendState(now) {
+    now = now || Date.now();
+    var today = passTodayStr(new Date(now));
+    var a = (save && save.attend) || { lastDate: '', streak: 0, total: 0 };
+    var streak = Math.max(0, Math.floor(Number(a.streak) || 0));
+    var lastDate = typeof a.lastDate === 'string' ? a.lastDate : '';
+    var doneToday = lastDate === today;
+    var cont = doneToday || lastDate === attendYesterStr(now);
+    var chain = cont ? streak : 0;
+    var broken = !cont && streak > 0;
+    var canClaim = !doneToday;
+    var nextDay = (chain % 7) + 1;
+    var doneInCycle = doneToday ? (((streak - 1) % 7) + 1) : (chain % 7);
+    if (doneInCycle < 0) doneInCycle = 0;
+    return {
+      today: today, doneToday: doneToday, streak: streak, chain: chain, broken: broken, canClaim: canClaim,
+      nextDay: nextDay, doneInCycle: doneInCycle, todayDay: doneToday ? doneInCycle : nextDay,
+      total: Math.max(0, Math.floor(Number(a.total) || 0)), lastDate: lastDate
+    };
+  }
+  function attendCountdownText() {
+    var now = new Date();
+    var mid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+    var s = Math.max(0, Math.floor((mid.getTime() - now.getTime()) / 1000));
+    var hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+    return ('0' + hh).slice(-2) + ':' + ('0' + mm).slice(-2) + ':' + ('0' + ss).slice(-2);
+  }
+  function attendRewardShort(day) {
+    var r = ATTEND_REWARDS[day - 1];
+    if (!r) return '';
+    if (r.pt) return 'P ' + fmtInt(r.pt);
+    if (r.tc) { for (var s = 1; s <= 5; s++) if (r.tc[s]) return '훈련 ' + s + '★ ×' + r.tc[s]; }
+    if (r.hc) { for (var t = 1; t <= 5; t++) if (r.hc[t]) return '강화 ' + t + '★ ×' + r.hc[t]; }
+    if (r.scoutTicket) return '🎟 스카우트권 ×' + r.scoutTicket;
+    return passRewardText(r);
+  }
+  function actAttendClaim() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var st = attendState();
+    if (!st.canClaim) return { ok: false, msg: '오늘 출석은 이미 완료했습니다. 내일 다시 출석해 주세요.' };
+    if (!save.attend) save.attend = { lastDate: '', streak: 0, total: 0 };
+    var day = st.nextDay;
+    var got = grantReward(ATTEND_REWARDS[day - 1]);
+    save.attend.lastDate = st.today;
+    save.attend.streak = st.chain + 1;
+    save.attend.total = st.total + 1;
+    saveGame();
+    return { ok: true, day: day, streak: save.attend.streak, got: got, text: got.join(' · '), cycleDone: (save.attend.streak % 7) === 0 };
+  }
+  function attendPageHTML() {
+    var st = attendState();
+    var h = '';
+    h += '<section class="page-head subpage-head"><div class="subpage-bar"><button type="button" class="btn btn-ghost btn-sm page-back" data-act="page-back">← 뒤로</button></div><h1>📅 출석체크</h1><p class="page-sub">하루 1회 출석 · 7일 주기 보상판 · 7일 완주 후 다음날 Day1부터 다시</p></section>';
+    h += '<div class="subpage-body">';
+    h += '<section class="panel attend-hero' + (st.doneToday ? ' done' : ' has') + '">';
+    h += '<div class="ah-nums">'
+      + '<div class="ah-cell"><small>🔥 연속 출석</small><b>' + st.streak + '일</b></div>'
+      + '<div class="ah-cell"><small>오늘 출석</small><b>' + (st.doneToday ? '완료 ✓' : '아직') + '</b></div>'
+      + '<div class="ah-cell"><small>누적 출석</small><b>' + st.total + '일</b></div>'
+      + '</div>';
+    if (st.broken) h += '<div class="notice warn">어제 출석하지 않아 연속 출석이 끊겼습니다 — 오늘부터 다시 시작 (Day 1)!</div>';
+    h += '<p class="ah-next">' + (st.doneToday
+      ? '오늘 <b>Day ' + st.todayDay + '</b> 출석 완료! 다음 출석까지 <b class="attend-cd">' + attendCountdownText() + '</b>'
+      : '오늘 출석하면 <b>Day ' + st.nextDay + '</b> 보상 — ' + esc(passRewardText(ATTEND_REWARDS[st.nextDay - 1])) + ' · 남은 시간 <b class="attend-cd">' + attendCountdownText() + '</b>') + '</p>';
+    h += '</section>';
+
+    h += '<section class="section"><div class="sec-head"><h2>7일 보상판 <small>이번 주기 ' + st.doneInCycle + ' / 7일</small></h2><span class="sec-sub">Day1 → Day7</span></div>';
+    h += '<div class="attend-grid">';
+    for (var i = 0; i < 7; i++) {
+      var day = i + 1;
+      var claimed = day <= st.doneInCycle;
+      var isToday = st.doneToday ? (day === st.todayDay) : (day === st.nextDay);
+      var cls = claimed ? ' done' : (isToday ? ' today' : '');
+      var stateTxt = claimed ? (st.doneToday && day === st.todayDay ? '오늘 수령 ✓' : '수령 완료') : (isToday ? '오늘 받을 차례' : '도전 전');
+      h += '<div class="attend-cell' + cls + '">'
+        + '<span class="ac-day">Day ' + day + '</span>'
+        + '<span class="ac-ico">' + (claimed ? '✅' : (isToday ? '🎁' : '🔒')) + '</span>'
+        + '<b class="ac-reward">' + esc(attendRewardShort(day)) + '</b>'
+        + '<small class="ac-state">' + stateTxt + '</small>'
+        + '</div>';
+    }
+    h += '</div>';
+    if (st.canClaim) {
+      h += '<div class="btn-row"><button type="button" class="btn btn-gold btn-lg btn-block" data-act="attend-claim">📅 오늘 출석하고 Day ' + st.nextDay + ' 보상 받기</button></div>';
+    } else {
+      var nxt = (st.streak % 7) + 1;
+      h += '<div class="notice ok">✅ 오늘 출석 완료! 다음 출석은 <b class="attend-cd">' + attendCountdownText() + '</b> 후 열립니다' + (st.streak % 7 === 0 ? ' — 7일 완주! 다음 주기는 Day 1부터' : ' (내일 Day ' + nxt + ')') + '.</div>';
+    }
+    h += '<p class="hint">출석은 기기 로컬 날짜(YYYY-MM-DD) 기준 · 하루 1회 · 매일 00:00에 새 출석이 열립니다. 7일 보상을 모두 받으면 다음날부터 다시 Day 1 주기가 시작됩니다. 어제 출석하지 않으면 연속 출석이 초기화됩니다.</p>';
+    h += '</section>';
+    h += '</div>';
+    return h;
+  }
+
+  /* ---- 🎆 2027 새해맞이 이벤트 (2026-12-28 ~ 2027-01-07 · 1회 참여 보상) ---- */
+  function newyearState(now) {
+    now = now || Date.now();
+    var today = passTodayStr(new Date(now));
+    var ev = NEWYEAR_EVENT;
+    var active = today >= ev.start && today <= ev.end;
+    var claimed = !!(save && save.newyear && save.newyear.claimed);
+    var claimedDate = (save && save.newyear && save.newyear.claimedDate) || '';
+    var before = today < ev.start;
+    return { today: today, active: active, before: before, after: !active && !before, claimed: claimed, claimedDate: claimedDate, canClaim: active && !claimed };
+  }
+  function actNewYearClaim() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var st = newyearState();
+    if (st.claimed) return { ok: false, msg: '이미 참여 보상을 받았습니다.' };
+    if (!st.active) return { ok: false, msg: (st.before ? '이벤트 기간 전입니다. ' : '이벤트 기간이 끝났습니다. ') + '(' + NEWYEAR_EVENT.start + ' ~ ' + NEWYEAR_EVENT.end + ')' };
+    var got = grantReward(NEWYEAR_EVENT.reward);
+    if (!save.newyear) save.newyear = { claimed: false, claimedDate: '' };
+    save.newyear.claimed = true;
+    save.newyear.claimedDate = st.today;
+    saveGame();
+    return { ok: true, got: got, text: got.join(' · '), date: st.today };
+  }
+  function newyearPageHTML() {
+    var st = newyearState();
+    var R = NEWYEAR_EVENT.reward;
+    var h = '';
+    h += '<section class="ny-page">';
+    h += '<div class="ny-sky" aria-hidden="true"><i class="ny-star st1"></i><i class="ny-star st2"></i><i class="ny-star st3"></i><i class="ny-star st4"></i>'
+      + '<span class="ny-fw fw1"></span><span class="ny-fw fw2"></span><span class="ny-fw fw3"></span><span class="ny-fw fw4"></span></div>';
+    h += '<div class="ny-top"><button type="button" class="btn btn-ghost btn-sm page-back ny-back" data-act="page-back">← 뒤로</button><span class="ny-period">🎆 2026.12.28 ~ 2027.01.07</span></div>';
+    h += '<div class="ny-hero">'
+      + '<span class="ny-kicker">HAPPY NEW YEAR 2027</span>'
+      + '<div class="ny-2027" aria-label="2027">2<span class="ny-zero">0</span>27</div>'
+      + '<h1 class="ny-title">2027 새해맞이 이벤트</h1>'
+      + '<p class="ny-msg">2027년에도 <b>KBL 경영</b>과 함께!</p>'
+      + '</div>';
+    h += '<div class="ny-reward-card">';
+    h += '<div class="nyr-head"><span>🎁 참여 보상 (1회)</span><span class="nyr-state ' + (st.claimed ? 'done' : (st.active ? 'ready' : 'off')) + '">' + (st.claimed ? '✅ 수령 완료' : (st.active ? '🎁 받을 수 있음' : (st.before ? '기간 전' : '기간 종료'))) + '</span></div>';
+    h += '<div class="nyr-grid">'
+      + '<div class="nyr-item"><i>P</i><b>' + fmtInt(R.pt) + '</b><small>포인트</small></div>'
+      + '<div class="nyr-item"><i>₩</i><b>' + fmtCash(R.cash) + '</b><small>자금 ₩' + fmtInt(R.cash) + '</small></div>'
+      + '<div class="nyr-item"><i>💠</i><b>×' + R.cube + '</b><small>홀로그램 큐브</small></div>'
+      + '<div class="nyr-item"><i>🎟</i><b>×' + R.scoutTicket + '</b><small>스카우트권</small></div>'
+      + '</div>';
+    if (st.claimed) h += '<div class="notice ok ny-done">✅ ' + esc(st.claimedDate || '') + ' 수령 완료 — 2027년에도 KBL 경영과 함께 응원해 주세요!</div>';
+    else if (st.active) h += '<button type="button" class="btn btn-gold btn-lg btn-block ny-claim" data-act="newyear-claim">🎆 참여 보상 받기</button>';
+    else if (st.before) h += '<div class="notice ny-off">이벤트 기간 전입니다 — <b>' + NEWYEAR_EVENT.start + ' ~ ' + NEWYEAR_EVENT.end + '</b>에 참여할 수 있습니다.</div>';
+    else h += '<div class="notice warn ny-off">이벤트 기간이 끝났습니다 (' + NEWYEAR_EVENT.start + ' ~ ' + NEWYEAR_EVENT.end + '). 다음 이벤트를 기대해 주세요!</div>';
+    h += '</div>';
+    h += '<p class="hint center ny-foot">실제 날짜 기준 이벤트 · 1회 수령 · 오늘 날짜 ' + esc(st.today) + '</p>';
+    h += '</section>';
+    return h;
+  }
+
   function renderTabbar() {
     var btns = document.querySelectorAll('#tabbar .tab');
     for (var i = 0; i < btns.length; i++) {
@@ -2873,6 +3216,16 @@
     renderHeader();
     renderTabbar();
     var v = byId('view');
+    // v1.2.1: 서브 화면(page) — 국가대표 소집 · BEST5 영입 · 패스 · 출석체크 · 새해 이벤트
+    if (ui.page) {
+      if (ui.page === 'national') v.innerHTML = nationalPageHTML();
+      else if (ui.page === 'best5') v.innerHTML = best5PageHTML();
+      else if (ui.page === 'pass') v.innerHTML = passPageHTML();
+      else if (ui.page === 'attend') v.innerHTML = attendPageHTML();
+      else if (ui.page === 'newyear') v.innerHTML = newyearPageHTML();
+      else { ui.page = null; }
+      if (ui.page) { if (!keepScroll) global.scrollTo(0, 0); return; }
+    }
     if (ui.tab === 'home') v.innerHTML = homeHTML();
     else if (ui.tab === 'roster') v.innerHTML = rosterHTML();
     else if (ui.tab === 'lineup') v.innerHTML = lineupHTML();
@@ -2927,11 +3280,36 @@
         + '<span class="lu-star">★' + lu.card.star + '</span></button>';
     }
     h += '</div>';
+    // v1.2.1: 벤치 7인 chips
+    if (L.benchCount > 0) {
+      h += '<div class="lineup-row bench-row-home">';
+      for (i = 0; i < L.bench.length; i++) {
+        var bch = L.bench[i];
+        h += '<button type="button" class="lu-chip bench-chip" data-act="card" data-uid="' + bch.card.uid + '" style="--fc:' + esc(franchiseColor(bch.calc.src.teamId)) + '">'
+          + '<i class="fdot"></i><span class="lu-pos pos-' + bch.pos + '">' + bch.pos + '</span><span class="lu-name">' + esc(bch.calc.src.name) + '</span><b>' + bch.ovr + '</b></button>';
+      }
+      h += '</div>';
+    }
     h += '<div class="setdeck' + (L.set.bonus >= 10 ? ' full' : (L.set.bonus > 0 ? ' on' : '')) + '">🃏 ' + esc(setDeckText(L)) + '</div>';
-    h += '<button type="button" class="btn btn-outline btn-sm btn-block lineup-cta" data-act="tab" data-tab="lineup">👥 라인업 편성 → 선발 5인 바꾸기</button>';
-    h += '<p class="hint power-hint">내 팀 전력 = 선발 5인 평균 OVR ' + fmt1(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = <b>' + fmtAb(L.power) + '</b></p>';
+    h += '<button type="button" class="btn btn-outline btn-sm btn-block lineup-cta" data-act="tab" data-tab="lineup">👥 라인업 편성 → 선발 5인 + 벤치 7인 바꾸기</button>';
+    h += '<p class="hint power-hint">내 팀 전력 = 선발 5인 평균 OVR ' + fmt1(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = <b>' + fmtAb(L.power) + '</b>'
+      + (L.benchCount > 0 ? ' · 경기 전력 <b>' + fmtAb(L.simPower) + '</b> (🔄 벤치 ' + L.benchCount + '인 평균 OVR ' + fmt1(L.benchAvg) + ' → +' + fmtAb(L.benchBonus) + ')' : ' · 벤치 비어 있음') + '</p>';
     h += '</div>';
     h += '</section>';
+
+    // --- v1.2.1: 🎆 새해맞이 이벤트 배너 · 📅 출석체크 배너
+    var ny = newyearState();
+    if (ny.active || (ny.claimed && ny.claimedDate >= NEWYEAR_EVENT.start)) {
+      h += '<section class="ny-banner' + (ny.claimed ? ' claimed' : '') + '"><div class="nyb-sky" aria-hidden="true"><i></i><i></i><i></i></div>'
+        + '<span class="nyb-kicker">🎆 2026.12.28 ~ 2027.01.07</span>'
+        + '<h2 class="nyb-title">2027 새해맞이 이벤트</h2>'
+        + '<p class="nyb-desc">' + (ny.claimed ? '✅ 참여 보상을 받았습니다 — 2027년에도 KBL 경영과 함께!' : '참여하고 <b>포인트 20,270 · ₩2,027만 · 💠 큐브 ×1 · 🎟 스카우트권 ×1</b> 받기!') + '</p>'
+        + '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="open-newyear">' + (ny.claimed ? '🎆 새해 이벤트 화면 보기 →' : '🎆 이벤트 화면 열기 →') + '</button></section>';
+    }
+    var at = attendState();
+    h += '<section class="panel attend-banner' + (at.canClaim ? ' has' : '') + '"><div class="sec-head"><h2>📅 출석체크 <span class="pill">' + (at.doneToday ? '오늘 출석 ✓' : 'Day ' + at.nextDay) + '</span></h2><span class="sec-sub">연속 ' + at.streak + '일 · 누적 ' + at.total + '일</span></div>'
+      + '<p class="hint">' + (at.canClaim ? '오늘 출석하고 <b>Day ' + at.nextDay + '</b> 보상(' + esc(passRewardText(ATTEND_REWARDS[at.nextDay - 1])) + ')을 받으세요!' : '오늘 출석 완료! 내일 다시 — 7일 주기 보상판') + '</p>'
+      + '<button type="button" class="btn ' + (at.canClaim ? 'btn-gold' : 'btn-outline') + ' btn-lg btn-block" data-act="open-attend">📅 출석체크 화면 열기 →</button></section>';
 
     // --- 5성 선수 선택권 보유 배너 (v1.1.0: 루키 3리그 우승 보상)
     if ((save.res.fiveStarTicket || 0) > 0) {
@@ -2978,13 +3356,14 @@
       // v1.2.0.6: 포스트시즌 다음 경기
       var pOpp = teamByCode(px.opp);
       var pOppPow = teamPowerFor(px.opp);
-      var pDiff = r1(L.power - pOppPow);
-      var pWp = winProb(L.power, pOppPow, px.home);
+      var pMyPow = r1(L.power + L.benchBonus);
+      var pDiff = r1(pMyPow - pOppPow);
+      var pWp = winProb(pMyPow, pOppPow, px.home);
       h += '<section class="panel next-panel po">'
         + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">🏆 포스트시즌 · ' + esc(px.roundName) + ' ' + px.gameNo + '차전</span></div>'
         + '<p class="po-next-line">🏆 포스트시즌 ' + esc(px.roundName) + ' ' + px.gameNo + '차전 · vs ' + esc(pOpp.name) + ' (시리즈 ' + px.myWins + '-' + px.oppWins + ')</p>'
         + '<div class="vs-row">'
-        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
+        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(pMyPow) + '</span></div>'
         + '<div class="vs-mid"><span class="vs-vs">VS</span><span class="vs-venue ' + (px.home ? 'home' : 'away') + '">' + (px.home ? '홈' : '원정') + '</span></div>'
         + '<div class="vs-side opp"><small>' + esc(pOpp.short) + '</small><b>' + esc(pOpp.name) + '</b><span>전력 ' + fmtAb(pOppPow) + '</span></div>'
         + '</div>'
@@ -2995,12 +3374,13 @@
     } else if (nx) {
       var opp = teamByCode(nx.opp);
       var oppPow = teamPowerFor(nx.opp);
-      var d = r1(L.power - oppPow);
-      var wp = winProb(L.power, oppPow, nx.home);
+      var myPowN = r1(L.power + L.benchBonus);
+      var d = r1(myPowN - oppPow);
+      var wp = winProb(myPowN, oppPow, nx.home);
       h += '<section class="panel next-panel">'
         + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">라운드 ' + nx.round + ' / ' + seasonTotal() + '</span></div>'
         + '<div class="vs-row">'
-        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
+        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(myPowN) + '</span></div>'
         + '<div class="vs-mid"><span class="vs-vs">VS</span><span class="vs-venue ' + (nx.home ? 'home' : 'away') + '">' + (nx.home ? '홈' : '원정') + '</span></div>'
         + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + fmtAb(oppPow) + '</span></div>'
         + '</div>'
@@ -3103,10 +3483,11 @@
     }
     var limit = Math.min(list.length, ui.rosterLimit);
     var starters = starterUidMap();
+    var bMap = benchUidMap();
     h += '<div class="card-grid">';
     for (i = 0; i < limit; i++) {
       var it = list[i];
-      h += cardForRosterHTML(it.c, counts[cardKey(it.c)] || 1, starters[it.c.uid] !== undefined);
+      h += cardForRosterHTML(it.c, counts[cardKey(it.c)] || 1, starters[it.c.uid] !== undefined ? true : (bMap[it.c.uid] !== undefined ? '벤치' : false));
     }
     h += '</div>';
     if (limit < list.length) {
@@ -3137,12 +3518,28 @@
     return h;
   }
 
+  // v1.2.1: 벤치 7인 자리 타일 (포지션 제한 없음)
+  function benchSlotHTML(L, idx) {
+    var it = null;
+    for (var k = 0; k < L.bench.length; k++) if (L.bench[k].idx === idx) it = L.bench[k];
+    var h = '<div class="bench-tile' + (it ? '' : ' empty') + '" role="button" tabindex="0" data-act="bench-slot" data-slot="' + idx + '">';
+    h += '<div class="bt-head"><span class="bt-no">🔄 벤치 ' + (idx + 1) + '</span>' + (it ? '<span class="bt-ovr">OVR <b>' + it.ovr + '</b></span>' : '') + '</div>';
+    if (it) {
+      h += '<div class="bt-main"><span class="poschip pos-' + it.pos + '">' + it.pos + '</span><b class="bt-name">' + esc(it.calc.src.name) + '</b></div>'
+        + '<div class="bt-sub"><span class="stars s' + it.card.star + '">' + starsHTML(it.card.star) + '</span><span class="bt-team"><i class="ftdot" style="background:' + esc(franchiseColor(it.calc.src.teamId)) + '"></i>' + esc(it.calc.src.team) + '</span></div>';
+    } else {
+      h += '<div class="bt-empty">비어 있음<br><small>눌러서 벤치 선택</small></div>';
+    }
+    h += '</div>';
+    return h;
+  }
+
   function lineupHTML() {
     var L = lineup();
     var avg = leagueAvgPower();
     var diff = r1(L.power - avg);
     var h = '';
-    h += '<section class="page-head"><h1>라인업</h1><p class="page-sub">선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> · 자리를 눌러 교체 · 다른 자리 선수를 고르면 스왑</p></section>';
+    h += '<section class="page-head"><h1>라인업</h1><p class="page-sub">선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> + <b>🔄 벤치 7인</b> · 자리를 눌러 교체 · 다른 자리 선수를 고르면 스왑</p></section>';
 
     // 전력 요약
     h += '<section class="panel lineup-power">';
@@ -3152,6 +3549,7 @@
       + '<div class="lp-diff ' + (diff >= 0 ? 'up' : 'down') + '">' + fmtSign(diff) + '<small>리그 평균 ' + fmt1(avg) + '</small></div>'
       + '</div>';
     h += '<div class="setdeck' + (L.set.bonus >= 10 ? ' full' : (L.set.bonus > 0 ? ' on' : '')) + '">🃏 ' + esc(setDeckText(L)) + '</div>';
+    h += '<div class="bench-power-line">🔄 벤치 ' + L.benchCount + '인 평균 OVR <b>' + fmt1(L.benchAvg) + '</b> → 경기 전력 보너스 <b>+' + fmtAb(L.benchBonus) + '</b> · 경기 시뮬 전력 <b>' + fmtAb(L.simPower) + '</b></div>';
     h += '</section>';
 
     // 선발 슬롯 5개
@@ -3160,14 +3558,24 @@
     h += '<div class="slot-grid">';
     for (var i = 0; i < LINEUP_SLOTS.length; i++) h += lineupSlotHTML(L, i);
     h += '</div>';
-    h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="lineup-auto">⚡ 자동 편성 <small>포지션별 최고 OVR로 채우기</small></button></div>';
     h += '<p class="hint">' + (L.count === 5 ? '선발 평균 OVR ' + fmt1(L.ovrAvg) + ' (OVR 합 ' + L.ovrSum + ' ÷ 5) + 세트덱 ' + L.set.totalBonus + ' = <b>전력 ' + fmtAb(L.power) + '</b>' : '선발이 부족합니다 — 카드가 5장 이상 필요합니다.') + '</p>';
     h += '<p class="hint">선수단에 그 포지션 카드가 하나도 없으면 그 자리만 아무 포지션이나 넣을 수 있습니다. 선발 카드에는 <b>선발</b> 배지가 붙습니다.</p>';
+    h += '</section>';
+
+    // v1.2.1: 벤치 7인
+    h += '<section class="section bench-section">';
+    h += '<div class="sec-head"><h2>🔄 벤치 7인 <small>경기 중 교체 출전 로테이션</small></h2><span class="sec-sub">' + L.benchCount + ' / ' + BENCH_SLOTS + '인 · 평균 OVR ' + fmt1(L.benchAvg) + '</span></div>';
+    h += '<div class="bench-grid">';
+    for (i = 0; i < BENCH_SLOTS; i++) h += benchSlotHTML(L, i);
+    h += '</div>';
+    h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="lineup-auto">⚡ 자동 편성 <small>선발 5인 포지션별 최고 OVR → 남은 최고 OVR로 벤치 7인</small></button></div>';
+    h += '<p class="hint">벤치 선수는 포지션 제한 없이 아무 카드나 넣을 수 있습니다(조커 제외 · 선발 5인과 같은 카드 불가). 경기 중 <b>각 6~12분</b> 교체 출전하며 박스스코어에 출전 시간과 함께 기록됩니다. 벤치 평균 OVR이 높을수록 경기 전력에 <b>소폭(+최대 ' + fmtAb(r1((100 - 30) * BENCH_POWER_W)) + ')</b> 보탬이 됩니다.</p>';
     h += '</section>';
     return h;
   }
 
   function lineupPickHTML(m) {
+    if (m && m.bench !== undefined && m.bench !== null) return benchPickHTML(m);
     var slotIdx = m.slot, slot = LINEUP_SLOTS[slotIdx];
     if (!slot) return sheetWrap('라인업', '<div class="notice">알 수 없는 자리입니다.</div>');
     var flex = slotIsFlex(save.roster, slotIdx);
@@ -3191,6 +3599,33 @@
       }
       h += '</div>';
       h += '<p class="hint center">다른 자리의 선수를 고르면 두 자리가 서로 바뀝니다(스왑).</p>';
+    }
+    h += '<div class="btn-row"><button type="button" class="btn btn-ghost btn-block" data-act="modal-close">닫기</button></div></div>';
+    return h;
+  }
+
+  // v1.2.1: 벤치 자리 선택 모달 — 선발 5인을 뺀 모든 보유 카드 (포지션 무관)
+  function benchPickHTML(m) {
+    var idx = m.bench;
+    if (!(idx >= 0 && idx < BENCH_SLOTS)) return sheetWrap('벤치', '<div class="notice">알 수 없는 벤치 자리입니다.</div>');
+    var arr = benchPickCandidates();
+    var bch = repairBench();
+    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">라인업 · 🔄 벤치 ' + (idx + 1) + '</span><h2 class="sheet-title">벤치 ' + (idx + 1) + '번 자리 선택</h2>'
+      + '<p class="stage-sub">포지션 제한 없음 · 선발 5인을 뺀 보유 카드(OVR 순) · 다른 벤치 자리 선수를 고르면 스왑</p></div>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body">';
+    if (!arr.length) {
+      h += '<div class="notice">벤치에 넣을 수 있는 카드가 없습니다. (선발 5인을 뺀 카드가 없음)</div>';
+    } else {
+      h += '<div class="card-grid lineup-pick-grid">';
+      for (var i = 0; i < arr.length; i++) {
+        var c = arr[i].card, at = -1;
+        for (var k = 0; k < BENCH_SLOTS; k++) if (bch[k] === c.uid) at = k;
+        var tag = at === idx ? '현재 벤치' : (at >= 0 ? '벤치 ' + (at + 1) + ' 자리' : '');
+        var tagCls = at === idx ? 'is-starter' : (at >= 0 ? 'is-move' : '');
+        h += cardShellHTML(c, arr[i].calc, 'data-act="bench-pick" data-slot="' + idx + '" data-uid="' + c.uid + '"', { tag: tag, tagCls: tagCls });
+      }
+      h += '</div><p class="hint center">선발 5인에 있는 선수는 벤치에 넣을 수 없습니다 — 선발 자리를 먼저 바꿔 주세요.</p>';
     }
     h += '<div class="btn-row"><button type="button" class="btn btn-ghost btn-block" data-act="modal-close">닫기</button></div></div>';
     return h;
@@ -3433,12 +3868,13 @@
         var pL = lineup();
         var pOpp = teamByCode(px.opp);
         var pOppPow = teamPowerFor(px.opp);
-        var pDiff = r1(pL.power - pOppPow);
-        var pWp = winProb(pL.power, pOppPow, px.home);
+        var pMyPow = r1(pL.power + pL.benchBonus);
+        var pDiff = r1(pMyPow - pOppPow);
+        var pWp = winProb(pMyPow, pOppPow, px.home);
         h += '<section class="panel next-panel po">'
           + '<div class="sec-head"><h2>🏆 포스트시즌 ' + esc(px.roundName) + ' ' + px.gameNo + '차전 · vs ' + esc(pOpp.name) + ' (시리즈 ' + px.myWins + '-' + px.oppWins + ')</h2><span class="sec-sub">' + (px.home ? '🏠 홈' : '✈️ 원정') + '</span></div>'
           + '<div class="vs-row">'
-          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(pL.power) + '</span></div>'
+          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(pMyPow) + '</span></div>'
           + '<div class="vs-mid"><span class="vs-vs">VS</span></div>'
           + '<div class="vs-side opp"><small>' + esc(pOpp.short) + '</small><b>' + esc(pOpp.name) + '</b><span>전력 ' + fmtAb(pOppPow) + '</span></div>'
           + '</div>'
@@ -3452,12 +3888,13 @@
         var L = lineup();
         var opp = teamByCode(nx.opp);
         var oppPow = teamPowerFor(nx.opp);
-        var d = r1(L.power - oppPow);
-        var wp = winProb(L.power, oppPow, nx.home);
+        var myPowL = r1(L.power + L.benchBonus);
+        var d = r1(myPowL - oppPow);
+        var wp = winProb(myPowL, oppPow, nx.home);
         h += '<section class="panel next-panel">'
           + '<div class="sec-head"><h2>라운드 ' + nx.round + ' · 다음 경기</h2><span class="sec-sub">' + (nx.home ? '🏠 홈' : '✈️ 원정') + '</span></div>'
           + '<div class="vs-row">'
-          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
+          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(myPowL) + '</span></div>'
           + '<div class="vs-mid"><span class="vs-vs">VS</span></div>'
           + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + fmtAb(oppPow) + '</span></div>'
           + '</div>'
@@ -3525,7 +3962,22 @@
   function eventHTML() {
     var team = teamByCode(save.teamCode);
     var h = '';
-    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">가이드 미션 · 패스 · 시즌 보상 · 보유 티켓</p></section>';
+    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">새해 이벤트 · 출석체크 · 가이드 미션 · 패스 · 시즌 보상 · 보유 티켓</p></section>';
+
+    // ---- v1.2.1: 별도 화면 진입 배너 (🎆 새해 이벤트 · 📅 출석체크 · 🎫 패스)
+    var nyE = newyearState();
+    h += '<section class="ny-banner' + (nyE.claimed ? ' claimed' : '') + '"><div class="nyb-sky" aria-hidden="true"><i></i><i></i><i></i></div>'
+      + '<span class="nyb-kicker">🎆 2026.12.28 ~ 2027.01.07 · 별도 화면</span>'
+      + '<h2 class="nyb-title">2027 새해맞이 이벤트</h2>'
+      + '<p class="nyb-desc">' + (nyE.claimed ? '✅ 참여 보상을 받았습니다' : (nyE.active ? '참여하고 <b>포인트 20,270 · ₩2,027만 · 💠 큐브 ×1 · 🎟 스카우트권 ×1</b> 받기!' : '이벤트 기간(2026.12.28 ~ 2027.01.07)이 아니거나 종료되었습니다 — 화면에서 안내를 확인하세요.')) + '</p>'
+      + '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="open-newyear">🎆 새해 이벤트 화면 열기 →</button></section>';
+    var atE = attendState();
+    h += '<section class="panel attend-banner' + (atE.canClaim ? ' has' : '') + '"><div class="sec-head"><h2>📅 출석체크 <span class="pill">' + (atE.doneToday ? '오늘 출석 ✓' : 'Day ' + atE.nextDay) + '</span></h2><span class="sec-sub">연속 ' + atE.streak + '일 · 별도 화면</span></div>'
+      + '<p class="hint">' + (atE.canClaim ? '오늘 출석하고 <b>Day ' + atE.nextDay + '</b> 보상(' + esc(passRewardText(ATTEND_REWARDS[atE.nextDay - 1])) + ')을 받으세요!' : '오늘 출석 완료! 내일 다시 — 7일 주기 보상판') + '</p>'
+      + '<button type="button" class="btn ' + (atE.canClaim ? 'btn-gold' : 'btn-outline') + ' btn-lg btn-block" data-act="open-attend">📅 출석체크 화면 열기 →</button></section>';
+    h += '<section class="panel pass-link-panel"><div class="sec-head"><h2>🎫 패스 <span class="pill">주간 · 월간</span></h2><span class="sec-sub">별도 화면</span></div>'
+      + '<p class="hint">게임 자금으로 구매하고 매일 1회 보상 받기 — 현재 보유 자금 <b>₩ ' + fmtCash(save.res.cash) + '</b></p>'
+      + '<button type="button" class="btn btn-outline btn-lg btn-block" data-act="open-pass">🎫 패스 화면 열기 →</button></section>';
 
     // ---- 가이드 미션
     var gProg = guideProgress();
@@ -3547,8 +3999,7 @@
     }
     h += '</div></section>';
 
-    // ---- v1.2.0: 주간·월간 패스
-    h += passSectionHTML();
+    // ---- v1.2.1: 주간·월간 패스는 별도 화면(page)으로 이동 — 이벤트 탭에는 진입 배너만
 
     // ---- 보유 티켓
     h += '<section class="panel ticket-panel"><div class="sec-head"><h2>🎟 보유 티켓 · 선택권</h2></div><div class="ticket-grid">'
@@ -3595,7 +4046,6 @@
 
     // 준비 중
     h += '<section class="section"><div class="sec-head"><h2>다가오는 이벤트</h2></div><div class="soon-grid">';
-    h += '<div class="soon-card"><span>📅</span><b>주간 출석 이벤트</b><small>준비 중</small></div>';
     h += '<div class="soon-card"><span>🔥</span><b>연승 도전 이벤트</b><small>준비 중</small></div>';
     h += '<div class="soon-card"><span>🌟</span><b>올스타 투표 이벤트</b><small>준비 중</small></div>';
     h += '<div class="soon-card"><span>🗓️</span><b>시즌 한정 시그니처</b><small>준비 중</small></div>';
@@ -3654,6 +4104,10 @@
     h += '<div class="help">';
     h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 <b>24단계 리그 랭크</b>(루키 3리그 → 월드챔피언십 1리그)를 치러 최고 랭크 정상을 노립니다. 시즌 <b>우승(1위)하면 다음 랭크로 승격</b>, 우승 외에는 같은 랭크 유지(강등 없음)입니다. 내 팀 전력 = <b>선발 5인 평균 OVR(소수 1자리) + 세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
     h += '<h3>👥 라인업</h3><p><b>라인업</b> 탭에서 선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> — 을 직접 고릅니다. 자리를 누르면 그 포지션의 내 카드 목록(OVR 순)이 열리고, 다른 자리에 있던 선수를 고르면 두 자리가 서로 바뀝니다(스왑). <b>⚡ 자동 편성</b>은 포지션별 최고 OVR로 한 번에 채웁니다. 선발 카드에는 <b>선발</b> 배지가 붙고, 선택은 저장됩니다.<br><small class="dim">선수단에 그 포지션 카드가 하나도 없으면(예: 2026–27 DB는 센터 카드 없음) 그 자리만 아무 포지션이나 넣을 수 있습니다.</small></p>';
+    h += '<h3>🔄 벤치 7인</h3><p><b>라인업</b> 탭의 <b>🔄 벤치 7인</b> — <b>포지션 제한 없이</b> 아무 카드나(조커 제외 · 선발 5인과 같은 카드 불가) 넣을 수 있습니다. 벤치 자리를 누르면 선발 5인을 뺀 보유 카드가 OVR 순으로 열리고, 다른 벤치 자리의 선수를 고르면 서로 바뀝니다. <b>⚡ 자동 편성</b>은 선발 5인을 포지션별 최고 OVR로 채운 뒤 남은 최고 OVR 7장으로 벤치를 채웁니다.<br><b>경기 중 교체 출전</b>: 벤치 선수는 경기마다 <b>각 6~12분</b>(선발은 28~34분 · 팀 합계 200분)을 뛰며 박스스코어에 출전 시간과 함께 득점·리바운드·어시가 기록됩니다. 출전 시간 비중만큼 기여하므로 벤치 OVR이 낮으면 기여가 자연스럽게 줄어듭니다. 경기 결과 창에 <b>「🔄 벤치 교체 출전」</b> 요약이 표시됩니다.<br><b>전력</b> = 선발 5인 평균 OVR + 세트덱 그대로이며, 경기 시뮬레이션에만 <b>벤치 보너스</b> = (벤치 평균 OVR - 30) × 0.06 × (벤치 인원 ÷ 7) (최대 약 +3.6)이 소폭 더해집니다. 리그·포스트시즌 경기 모두 같습니다.</p>';
+    h += '<h3>📅 출석체크</h3><p><b>홈 · 이벤트 탭</b>의 <b>「출석체크 화면 열기」</b>로 별도 화면에서 하루 1회 출석합니다(기기 로컬 날짜 YYYY-MM-DD 기준 · 매일 00:00 초기화). 7일 주기 보상판: <b>Day1</b> P 2,000 / <b>Day2</b> 훈련 카드 2★ ×2 / <b>Day3</b> P 3,000 / <b>Day4</b> 강화 카드 2★ ×2 / <b>Day5</b> P 5,000 / <b>Day6</b> 훈련 카드 3★ ×1 / <b>Day7</b> 🎟 스카우트권 ×1. 7일을 모두 받으면 다음날 다시 Day1부터 시작하고, 어제 출석하지 않으면 연속 출석이 끊겨 오늘부터 다시 Day1입니다. 연속 출석 일수 · 누적 일수 · 오늘 출석 여부 · 다음 출석까지 남은 시간이 표시됩니다.</p>';
+    h += '<h3>🎆 2027 새해맞이 이벤트</h3><p><b>2026-12-28 ~ 2027-01-07</b>(실제 날짜) 기간에 <b>홈 · 이벤트 탭</b>의 배너로 들어가는 별도 화면입니다. 기간 중 <b>1회</b> 참여 보상: <b>포인트 20,270 + 자금 ₩2,027만 + 💠 홀로그램 큐브 ×1 + 🎟 스카우트권 ×1</b>. 기간이 지나면 안내 문구만 표시됩니다. — 2027년에도 KBL 경영과 함께!</p>';
+    h += '<h3>📄 서브 화면</h3><p><b>🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트</b>는 탭과 분리된 <b>전체 화면</b>으로 열립니다. 화면 위 <b>← 뒤로</b> 버튼이나 하단 탭으로 돌아올 수 있습니다.</p>';
     h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
     h += '<h3>🎴 카드 종류 7종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
       + '<tr><td>라이브</td><td>★1~5</td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>전 구간 없음</td><td>가능</td></tr>'
@@ -3673,7 +4127,7 @@
     h += '<h3>🇰🇷 국가대표 소집</h3><p><b>선수단 상단 · 홈</b>의 <b>「🇰🇷 국가대표 소집」</b>에서 국대 후보 ' + DATA.nationalPool.length + '명 중 1명을 고르고 <b>베이스 카드 1장</b>(그 선수의 국대가 아닌 보유 카드) + <b>P 50,000</b> + <b>₩5,000만</b> + <b>4★ 카드 1장(아무거나)</b> + <b>3★ 카드 5장(아무거나)</b>을 넣으면 베이스 카드가 <b>국대 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가)로 변신합니다. 강화 · 훈련 레벨 · 스킬은 그대로 유지됩니다. 이미 국대 카드를 가진 선수는 <b>소집 완료</b>. 국대 카드는 소집으로만 획득합니다.</p>';
     h += '<h3>⭐ BEST5 영입</h3><p><b>선수단 상단 · 홈</b>의 <b>「⭐ BEST5 영입」</b>에서 역대 베스트 5 수상자 152장(선수 + 시즌) 중 1명을 고르고 <b>베이스 카드 1장</b>(그 BEST5의 <b>선수 id + 시즌</b>이 일치하는 보유 카드) + <b>💠 홀로그램 큐브 N개</b>(그 선수 시즌 OVR 기준: 74 이하 1 · 75~79 2 · 80~84 3 · 85~89 4 · 90 이상 5개) + <b>P 30,000</b> + <b>₩5,000만</b> + <b>3★ 카드 10장(아무거나)</b>을 넣으면 베이스 카드가 <b>BEST5 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +3 보호 · 승급 불가)로 변신합니다.</p>';
     h += '<h3>🛒 상점 · 🃏 조커 카드 · 💠 홀로그램 큐브</h3><p><b>상점</b> 탭에서 포인트·자금으로 <b>훈련 돌파권 · 한계 돌파 카드 · 훈련 재분배권 · 홀로그램 큐브(💠)</b>와 <b>훈련/강화 카드 2★·3★·4★</b>, <b>조커 카드 ★1~★5</b>를 수량을 골라 구매합니다(구매 확인 → 즉시 지급).<br><b>💠 홀로그램 큐브</b>는 BEST5 영입 재료 — 주간 패스 7일차 ×1, 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2, 상점에서 획득합니다.<br><b>🃏 조커 카드</b> — OVR <b>?</b> · 능력치 없음. <b>어떤 카드든 1장 대체</b>: 국가대표 소집 4★·3★ 자리 · BEST5 영입 3★ 자리(빈 자리 자동 대체), 훈련·강화 재료 자리(<b>「🃏 조커 사용」</b> 토글). ★ 등급과 무관하게 1장 = 아무 카드 1장. <b>경기 출전 · 라인업 등록 불가</b>.</p>';
-    h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장 + <b>💠 홀로그램 큐브 1개</b>.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장 + <b>💠 큐브 1개</b>, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장 + <b>💠 큐브 2개</b>).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
+    h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>의 <b>「🎫 패스 화면 열기」</b>로 들어가는 별도 화면에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장 + <b>💠 홀로그램 큐브 1개</b>.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장 + <b>💠 큐브 1개</b>, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장 + <b>💠 큐브 2개</b>).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
     h += '<h3>🏆 포스트시즌</h3><p><b>아마추어 3리그 ~ 월드챔피언십 1리그</b>는 정규리그가 끝나면 상위 4팀이 <b>포스트시즌</b>을 치릅니다. <b>4강</b>: 1위 vs 4위 · 2위 vs 3위 (<b>3판 2선</b>, 상위 시드가 1·3차전 홈) → <b>결승</b>: 4강 승자끼리 (<b>5판 3선</b>, 상위 시드가 1·3·5차전 홈).<br>홈·리그의 <b>「다음 경기 진행」</b>으로 포스트시즌 경기도 한 경기씩 진행하고, 결과 창에 시리즈 전적(예: 4강 2-1)이 표시됩니다. 내 팀이 없는 시리즈(다른 쪽 4강 · 내 팀 탈락 후 남은 대진)는 자동으로 진행됩니다.<br><b>포스트시즌 우승 = 시즌 우승</b> → 다음 랭크 승격 + 우승 보상. 포스트시즌에서 탈락(4강 탈락 · 결승 탈락)하거나 진출하지 못하면 승격은 없고(같은 랭크 유지), 보상은 <b>정규리그 최종 순위</b> 기준(2~4위 / 5위 이하)입니다. <b>루키 3~1리그</b>는 포스트시즌 없이 정규리그 1위가 우승·승격이며, ⭐ 5성 선수 선택권은 <b>루키 3리그 우승</b>에만 지급됩니다.</p>';
     h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭 머리의 <b>🏆 리그 랭크 안내</b>(또는 도움말의 <b>🏆 리그 랭크</b> 탭)에서 현재·다음 랭크 난이도를 확인하세요.</p>';
@@ -3767,6 +4221,26 @@
     return { html: sheetWrap('이벤트', '<div class="notice">알 수 없는 단계입니다.</div>') };
   }
 
+  // v1.2.1: 박스스코어 표 (출전 시간 · 벤치 행 표시) — 예전 저장의 box(분·벤치 정보 없음)도 표시 가능
+  function boxTableHTML(box) {
+    var h = '<div class="table-wrap"><table class="box-table box-bench"><thead><tr><th class="tl">선수</th><th>OVR</th><th>출전</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
+    for (var i = 0; i < box.length; i++) {
+      var b = box[i];
+      h += '<tr class="' + (b.bench ? 'bx-bench' : 'bx-start') + '"><td class="tl">' + (b.bench ? '<span class="bx-tag">🔄</span>' : '') + esc(b.name) + ' <small class="pos-mini pos-' + b.pos + '">' + b.pos + '</small></td><td>' + b.ovr + '</td><td>' + (b.mins !== undefined && b.mins !== null ? fmtAb(b.mins) + '분' : '-') + '</td><td><b>' + b.pts + '</b></td><td>' + b.reb + '</td><td>' + b.ast + '</td></tr>';
+    }
+    return h + '</tbody></table></div>';
+  }
+  function boxBenchSummaryHTML(box) {
+    var parts = [], total = 0;
+    for (var i = 0; i < box.length; i++) {
+      if (!box[i].bench) continue;
+      total += box[i].pts;
+      parts.push(box[i].name + ' ' + box[i].pts + '점 ' + box[i].reb + '리바');
+    }
+    if (!parts.length) return '';
+    return '<div class="bench-summary"><b>🔄 벤치 교체 출전</b> <span>' + esc(parts.join(' · ')) + '</span><em>벤치 득점 합계 ' + total + '점</em></div>';
+  }
+
   function roundResultHTML(data) {
     var my = data.my;
     var h = '';
@@ -3781,13 +4255,11 @@
       h += '<p class="rr-sub2">🃏 ' + esc(setDeckText({ set: my.set })) + ' <span class="rr-avg">· 선발 평균 OVR ' + fmt1(my.ovrAvg) + ' + 세트덱 ' + (my.set ? my.set.totalBonus : 0) + ' = 전력 ' + fmtAb(my.myPower) + '</span></p>';
       h += '</div>';
 
-      h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인</small></h3>';
-      h += '<div class="table-wrap"><table class="box-table"><thead><tr><th class="tl">선수</th><th>OVR</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
-      for (i = 0; i < my.box.length; i++) {
-        var b = my.box[i];
-        h += '<tr><td class="tl">' + esc(b.name) + ' <small class="pos-mini pos-' + b.pos + '">' + b.pos + '</small></td><td>' + b.ovr + '</td><td><b>' + b.pts + '</b></td><td>' + b.reb + '</td><td>' + b.ast + '</td></tr>';
-      }
-      h += '</tbody></table></div>';
+      var bxN = 0;
+      for (i = 0; i < my.box.length; i++) if (my.box[i].bench) bxN++;
+      h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인' + (bxN ? ' + 🔄 벤치 ' + bxN + '인' : '') + '</small></h3>';
+      h += boxTableHTML(my.box);
+      h += boxBenchSummaryHTML(my.box);
 
       if (data.reward) {
         var r = data.reward;
@@ -3844,13 +4316,11 @@
       + '<b>' + esc(myTeam.short) + ' ' + data.myWins + ' : ' + data.oppWins + ' ' + esc(opp.short) + '</b>'
       + '<small>' + (data.seriesDone ? (sWon ? '🎉 ' + esc(data.roundName) + ' 승리! ' : '❌ ' + esc(data.roundName) + ' 탈락 ') + '(' + data.bestOf + '판 ' + data.need + '선)' : data.bestOf + '판 ' + data.need + '선 · ' + data.need + '승 필요') + '</small></div>';
 
-    h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인</small></h3>';
-    h += '<div class="table-wrap"><table class="box-table"><thead><tr><th class="tl">선수</th><th>OVR</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
-    for (i = 0; i < my.box.length; i++) {
-      var b = my.box[i];
-      h += '<tr><td class="tl">' + esc(b.name) + ' <small class="pos-mini pos-' + b.pos + '">' + b.pos + '</small></td><td>' + b.ovr + '</td><td><b>' + b.pts + '</b></td><td>' + b.reb + '</td><td>' + b.ast + '</td></tr>';
-    }
-    h += '</tbody></table></div>';
+    var bxN = 0;
+    for (i = 0; i < my.box.length; i++) if (my.box[i].bench) bxN++;
+    h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인' + (bxN ? ' + 🔄 벤치 ' + bxN + '인' : '') + '</small></h3>';
+    h += boxTableHTML(my.box);
+    h += boxBenchSummaryHTML(my.box);
 
     if (data.reward) {
       var r = data.reward;
@@ -4121,7 +4591,8 @@
     return h;
   }
 
-  function nationalModalHTML(m) {
+  // v1.2.1: 국가대표 소집 — 모달/전체 화면 공용 본문 (nationalModalHTML = 헤더 + 본문, nationalPageHTML = 페이지 머리 + 본문)
+  function nationalBodyHTML() {
     var pool = DATA.nationalPool || [];
     var filter = ui.natFilter || 'all';
     var rows = [], i;
@@ -4142,10 +4613,7 @@
       if (filter === 'done') return r.done;
       return true;
     });
-    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">🇰🇷 국가대표 소집</span><h2 class="sheet-title">국가대표 소집 <span class="sheet-sub">국대 후보 ' + pool.length + '명</span></h2>'
-      + '<p class="stage-sub">베이스 카드 1장 + P 50,000 + ₩5,000만 + 4★ 1장 + 3★ 5장 → 🇰🇷 국대 ★5 (소집으로만 획득)</p></div>'
-      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
-    h += '<div class="sheet-body">';
+    var h = '<div class="sub-body">';
     h += '<div class="rc-sum"><span>🇰🇷 소집 완료 <b>' + doneN + '</b></span><span>베이스 보유 <b>' + readyN + '</b></span><span>보유 P <b>' + fmtInt(save.res.pt) + '</b></span><span>보유 ₩ <b>' + fmtCash(save.res.cash) + '</b></span><span>🃏 조커 <b>' + jokerCount() + '</b></span></div>';
     h += '<div class="chiprow rc-filters">'
       + filterChip('nat-filter', 'all', '전체 ' + rows.length, filter)
@@ -4176,6 +4644,17 @@
     h += '<p class="hint center">국대 카드 = 실제 국가대표 선발 이력이 있는 선수 ' + pool.length + '명 · 각자 베스트 시즌 기록 기준 · 능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가</p>';
     h += '</div>';
     return h;
+  }
+  function nationalModalHTML(m) {
+    var pool = DATA.nationalPool || [];
+    return '<div class="sheet-head"><div class="stage-head"><span class="stage-step">🇰🇷 국가대표 소집</span><h2 class="sheet-title">국가대표 소집 <span class="sheet-sub">국대 후보 ' + pool.length + '명</span></h2>'
+      + '<p class="stage-sub">베이스 카드 1장 + P 50,000 + ₩5,000만 + 4★ 1장 + 3★ 5장 → 🇰🇷 국대 ★5 (소집으로만 획득)</p></div>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>' + nationalBodyHTML();
+  }
+  function nationalPageHTML() {
+    var pool = DATA.nationalPool || [];
+    return subpageHeadHTML('🇰🇷 국가대표 소집', '국대 후보 ' + pool.length + '명 · 베이스 카드 1장 + P 50,000 + ₩5,000만 + 4★ 1장 + 3★ 5장 → 🇰🇷 국대 ★5')
+      + '<div class="subpage-body">' + nationalBodyHTML() + '</div>';
   }
 
   function best5PanelHTML(entry) {
@@ -4233,7 +4712,7 @@
     return h;
   }
 
-  function best5ModalHTML(m) {
+  function best5BodyHTML() {
     var pool = DATA.best5Pool || [];
     var filter = ui.b5Filter || 'owned';
     var rows = [], i;
@@ -4261,10 +4740,7 @@
       if (so !== 0) return so;
       return String(a.e.name).localeCompare(String(b.e.name), 'ko');
     });
-    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">⭐ BEST5 영입</span><h2 class="sheet-title">BEST5 영입 <span class="sheet-sub">역대 베스트 5 수상자 ' + pool.length + '장</span></h2>'
-      + '<p class="stage-sub">베이스 카드 1장 + 💠 홀로그램 큐브 N개 + P 30,000 + ₩5,000만 + 3★ 10장 → ⭐ BEST5 ★5</p></div>'
-      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
-    h += '<div class="sheet-body">';
+    var h = '<div class="sub-body">';
     h += '<div class="rc-sum"><span>⭐ 영입 완료 <b>' + doneN + '</b></span><span>베이스 보유 <b>' + ownedN + '</b></span><span>영입 가능 <b>' + readyN + '</b></span><span>💠 큐브 <b>' + cc + '</b></span><span>보유 P <b>' + fmtInt(save.res.pt) + '</b></span><span>보유 ₩ <b>' + fmtCash(save.res.cash) + '</b></span><span>🃏 조커 <b>' + jokerCount() + '</b></span></div>';
     h += '<div class="chiprow rc-filters">'
       + filterChip('b5-filter', 'owned', '베이스 보유 ' + ownedN, filter)
@@ -4295,6 +4771,17 @@
     h += '<p class="hint center">💠 홀로그램 큐브 = 선수 시즌 OVR 기준 결정적 산정: 74 이하 1개 · 75~79 2개 · 80~84 3개 · 85~89 4개 · 90 이상 5개 · 패스 보상 · 상점에서 획득</p>';
     h += '</div>';
     return h;
+  }
+  function best5ModalHTML(m) {
+    var pool = DATA.best5Pool || [];
+    return '<div class="sheet-head"><div class="stage-head"><span class="stage-step">⭐ BEST5 영입</span><h2 class="sheet-title">BEST5 영입 <span class="sheet-sub">역대 베스트 5 수상자 ' + pool.length + '장</span></h2>'
+      + '<p class="stage-sub">베이스 카드 1장 + 💠 홀로그램 큐브 N개 + P 30,000 + ₩5,000만 + 3★ 10장 → ⭐ BEST5 ★5</p></div>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>' + best5BodyHTML();
+  }
+  function best5PageHTML() {
+    var pool = DATA.best5Pool || [];
+    return subpageHeadHTML('⭐ BEST5 영입', '역대 베스트 5 수상자 ' + pool.length + '장 · 베이스 카드 1장 + 💠 홀로그램 큐브 N개 + P 30,000 + ₩5,000만 + 3★ 10장 → ⭐ BEST5 ★5')
+      + '<div class="subpage-body">' + best5BodyHTML() + '</div>';
   }
 
   function fanfareHTML(m) {
@@ -4457,7 +4944,8 @@
     b += '<div class="detail-ovr"><small>OVR</small><b>' + calc.ovr + '</b>' + (calc.ovr !== src.ovr ? '<span class="ovr-pot">시즌 OVR ' + src.ovr + '</span>' : '') + '</div>';
     b += '<p class="detail-meta">' + esc(src.team) + ' · ' + esc(yr) + '<br><span class="dim">프랜차이즈 ' + esc(fname) + '</span></p>';
     var luSlot = starterUidMap()[c.uid];
-    b += '<div class="detail-badges">' + (luSlot !== undefined ? '<span class="badge starter">👥 선발 · ' + LINEUP_SLOTS[luSlot].name + '</span>' : '') + '<span class="badge">강화 +' + c.enh + ' / +' + calc.maxEnh + '</span><span class="badge">훈련 LV ' + c.trainLv + ' / ' + calc.maxTrain + '</span>'
+    var bIdx = benchUidMap()[c.uid];
+    b += '<div class="detail-badges">' + (luSlot !== undefined ? '<span class="badge starter">👥 선발 · ' + LINEUP_SLOTS[luSlot].name + '</span>' : (bIdx !== undefined ? '<span class="badge bench">🔄 벤치 ' + (bIdx + 1) + '</span>' : '')) + '<span class="badge">강화 +' + c.enh + ' / +' + calc.maxEnh + '</span><span class="badge">훈련 LV ' + c.trainLv + ' / ' + calc.maxTrain + '</span>'
       + '<span class="badge sd">🃏 세트덱 포인트 ' + setPointOf(c) + '</span><span class="badge">' + '잠재 ' + esc(src.pos) + ' OVR ' + src.ovr + '</span></div>';
     b += '</div></div>';
     b += '<p class="type-desc"><b>' + esc(spec.name) + '</b> — ' + esc(typeDesc(c)) + '</p>';
@@ -4849,11 +5337,13 @@
     var i;
 
     if (act === 'tab') {
+      ui.page = null;
       ui.tab = node.getAttribute('data-tab');
       if (ui.tab !== 'roster') ui.rosterLimit = 48;
       render();
       return;
     }
+    if (act === 'page-back') { ui.page = null; render(); return; }
     if (act === 'reload') { if (global.location && global.location.reload) global.location.reload(); return; }
     if (act === 'open-help') { ui.confirmBack = null; ui.helpTab = 'guide'; ui.modal = { kind: 'help', tab: 'guide' }; renderModal(); return; }
     if (act === 'open-patch') { ui.confirmBack = null; ui.helpTab = 'notes'; ui.modal = { kind: 'help', tab: 'notes' }; renderModal(); return; }
@@ -4884,7 +5374,7 @@
         okLabel: '처음부터 다시', cancelLabel: '취소', danger: true,
         onOk: function () {
           try { global.localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
-          save = null; ui.modal = null; ui.confirmBack = null; ui.tab = 'home';
+          save = null; ui.modal = null; ui.confirmBack = null; ui.tab = 'home'; ui.page = null;
           ui.onboardName = ''; ui.onboardTeam = null; ui.scoutResult = null; ui.seasonPick = 'random'; ui.scoutMode = 'live';
           ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] }; ui.natFilter = 'all'; ui.best5Sel = { key: null, baseUid: '', mat3: [] }; ui.b5Filter = 'owned'; ui.shopQty = {};
           renderModal(); render();
@@ -4904,6 +5394,24 @@
       if (!(slotIdx >= 0 && slotIdx < 5)) return;
       ui.modal = { kind: 'lineupPick', slot: slotIdx };
       renderModal();
+      return;
+    }
+    // v1.2.1: 벤치 7인 자리 선택
+    if (act === 'bench-slot') {
+      var bSlot = parseInt(node.getAttribute('data-slot'), 10);
+      if (!(bSlot >= 0 && bSlot < BENCH_SLOTS)) return;
+      ui.modal = { kind: 'lineupPick', bench: bSlot };
+      renderModal();
+      return;
+    }
+    if (act === 'bench-pick') {
+      var bSlot2 = parseInt(node.getAttribute('data-slot'), 10);
+      var bRes = actBenchPick(bSlot2, uid);
+      if (!bRes.ok) { toast(bRes.msg, 'warn'); return; }
+      ui.modal = null;
+      renderModal();
+      render(true);
+      if (!bRes.same) toast(bRes.msg, 'ok');
       return;
     }
     if (act === 'lineup-pick') {
@@ -5118,11 +5626,12 @@
     if (act === 'open-national') {
       ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] };
       ui.natFilter = 'all';
-      ui.modal = { kind: 'national' };
-      renderModal();
+      ui.modal = null; ui.confirmBack = null;
+      ui.page = 'national';
+      render();
       return;
     }
-    if (act === 'nat-filter') { ui.natFilter = node.getAttribute('data-val') || 'all'; renderModal(); return; }
+    if (act === 'nat-filter') { ui.natFilter = node.getAttribute('data-val') || 'all'; refreshSub(); return; }
     if (act === 'nat-cand') {
       var nid = node.getAttribute('data-id');
       if (ui.nationalSel && ui.nationalSel.id === nid) {
@@ -5132,13 +5641,13 @@
         var nBases = baseCardsOfPlayer(nid);
         if (nBases.length) ui.nationalSel.baseUid = nBases[0].uid;
       }
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'nat-base') {
       if (!ui.nationalSel) return;
       ui.nationalSel.baseUid = uid;
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'nat-pick') {
@@ -5150,14 +5659,14 @@
       if (nIdx >= 0) nArr.splice(nIdx, 1);
       else if (nArr.length >= nMax) { toast('최대 ' + nMax + '장까지 고를 수 있습니다.', 'warn'); return; }
       else nArr.push(uid);
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'nat-auto') {
       var nEntryA = ui.nationalSel ? findNationalEntry(ui.nationalSel.id) : null;
       if (!nEntryA) return;
       nationalAutoFill(nEntryA);
-      renderModal();
+      refreshSub();
       toast('⚡ 재료 카드를 자동으로 골랐습니다. (빈자리는 🃏 조커로 대체)', 'ok');
       return;
     }
@@ -5166,7 +5675,7 @@
       var keepNid = ui.nationalSel.id;
       ui.nationalSel = { id: keepNid, baseUid: '', mat4: [], mat3: [] };
       if (keepNid) { var nb2 = baseCardsOfPlayer(keepNid); if (nb2.length) ui.nationalSel.baseUid = nb2[0].uid; }
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'nat-call') {
@@ -5183,7 +5692,7 @@
         okLabel: '소집', cancelLabel: '취소',
         onOk: function () {
           var nRes = actNationalCall();
-          if (!nRes.ok) { toast(nRes.msg, 'warn'); renderModal(); return; }
+          if (!nRes.ok) { toast(nRes.msg, 'warn'); refreshSub(); return; }
           ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] };
           ui.modal = { kind: 'fanfare', theme: 'national', uid: nRes.uid };
           renderHeader(); render(true); renderModal();
@@ -5196,11 +5705,30 @@
     if (act === 'open-best5') {
       ui.best5Sel = { key: null, baseUid: '', mat3: [] };
       ui.b5Filter = 'owned';
-      ui.modal = { kind: 'best5Recruit' };
-      renderModal();
+      ui.modal = null; ui.confirmBack = null;
+      ui.page = 'best5';
+      render();
       return;
     }
-    if (act === 'b5-filter') { ui.b5Filter = node.getAttribute('data-val') || 'all'; renderModal(); return; }
+    // ---- v1.2.1: 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트 — 별도 화면(page)
+    if (act === 'open-pass') { ui.modal = null; ui.confirmBack = null; ui.page = 'pass'; render(); return; }
+    if (act === 'open-attend') { ui.modal = null; ui.confirmBack = null; ui.page = 'attend'; render(); return; }
+    if (act === 'open-newyear') { ui.modal = null; ui.confirmBack = null; ui.page = 'newyear'; render(); return; }
+    if (act === 'attend-claim') {
+      var atRes = actAttendClaim();
+      if (!atRes.ok) { toast(atRes.msg, 'warn'); return; }
+      renderHeader(); render(true);
+      toast('📅 출석 완료! Day ' + atRes.day + ' 보상 — ' + atRes.text + (atRes.cycleDone ? ' · 🎉 7일 완주! 내일부터 새 주기' : ' · 연속 ' + atRes.streak + '일'), 'ok');
+      return;
+    }
+    if (act === 'newyear-claim') {
+      var nyRes = actNewYearClaim();
+      if (!nyRes.ok) { toast(nyRes.msg, 'warn'); return; }
+      renderHeader(); render(true);
+      toast('🎆 2027 새해맞이 참여 보상 수령! ' + nyRes.text, 'ok');
+      return;
+    }
+    if (act === 'b5-filter') { ui.b5Filter = node.getAttribute('data-val') || 'all'; refreshSub(); return; }
     if (act === 'b5-cand') {
       var bkey = node.getAttribute('data-key');
       if (ui.best5Sel && ui.best5Sel.key === bkey) {
@@ -5210,13 +5738,13 @@
         var bEntry = findBest5Entry(bkey);
         if (bEntry) { var bBases = baseCardsOfBest5(bEntry); if (bBases.length) ui.best5Sel.baseUid = bBases[0].uid; }
       }
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'b5-base') {
       if (!ui.best5Sel) return;
       ui.best5Sel.baseUid = uid;
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'b5-pick') {
@@ -5226,14 +5754,14 @@
       if (bIdx >= 0) bArr.splice(bIdx, 1);
       else if (bArr.length >= BEST5_COST.star3) { toast('3★ 카드는 최대 ' + BEST5_COST.star3 + '장까지 고를 수 있습니다.', 'warn'); return; }
       else bArr.push(uid);
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'b5-auto') {
       var bEntryA = ui.best5Sel ? findBest5Entry(ui.best5Sel.key) : null;
       if (!bEntryA) return;
       best5AutoFill(bEntryA);
-      renderModal();
+      refreshSub();
       toast('⚡ 3★ 재료 카드를 자동으로 골랐습니다. (빈자리는 🃏 조커로 대체)', 'ok');
       return;
     }
@@ -5243,7 +5771,7 @@
       ui.best5Sel = { key: keepBk, baseUid: '', mat3: [] };
       var bEntryR = keepBk ? findBest5Entry(keepBk) : null;
       if (bEntryR) { var bb2 = baseCardsOfBest5(bEntryR); if (bb2.length) ui.best5Sel.baseUid = bb2[0].uid; }
-      renderModal();
+      refreshSub();
       return;
     }
     if (act === 'b5-recruit') {
@@ -5260,7 +5788,7 @@
         okLabel: '영입', cancelLabel: '취소',
         onOk: function () {
           var bRes = actBest5Recruit();
-          if (!bRes.ok) { toast(bRes.msg, 'warn'); renderModal(); return; }
+          if (!bRes.ok) { toast(bRes.msg, 'warn'); refreshSub(); return; }
           ui.best5Sel = { key: null, baseUid: '', mat3: [] };
           ui.modal = { kind: 'fanfare', theme: 'best5', uid: bRes.uid };
           renderHeader(); render(true); renderModal();
@@ -5362,7 +5890,7 @@
     if (act === 'use-scout-ticket') {
       var tk = useScoutTicket();
       if (!tk.ok) { toast(tk.msg, 'warn'); return; }
-      ui.scoutResult = tk; ui.tab = 'scout'; ui.scoutMode = 'live';
+      ui.scoutResult = tk; ui.tab = 'scout'; ui.page = null; ui.scoutMode = 'live';
       ui.modal = null; ui.confirmBack = null; renderModal();
       renderHeader(); render();
       var sEl = byId('scoutResult'); if (sEl && sEl.scrollIntoView) sEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5440,6 +5968,7 @@
       save.event.giftSeen = true;
       saveGame();
       closeModal();
+      ui.page = null;
       ui.tab = 'home';
       render();
       toast('🏀 ' + teamName(save.teamCode) + ' 감독실 입장! 루키 3리그 첫 시즌을 시작하세요.', 'ok');
@@ -5461,6 +5990,7 @@
     eventsBound = true;
     document.addEventListener('click', onClick);
     document.addEventListener('input', onInput);
+    if (global.setInterval) global.setInterval(tickAttendCountdown, 1000);
   }
 
   function fetchJson(url) {
@@ -5498,6 +6028,15 @@
         }
       }
     }
+  }
+
+  // v1.2.1: 출석체크 화면의 남은 시간 카운트다운 (요소가 있을 때만 갱신)
+  function tickAttendCountdown() {
+    if (!ui || ui.page !== 'attend') return;
+    var els = document.querySelectorAll ? document.querySelectorAll('.attend-cd') : [];
+    if (!els || !els.length) return;
+    var txt = attendCountdownText();
+    for (var i = 0; i < els.length; i++) els[i].textContent = txt;
   }
 
   function boot() {
@@ -5574,6 +6113,31 @@
       actAutoLineup: actAutoLineup,
       lineupPickCandidates: lineupPickCandidates,
       slotIsFlex: slotIsFlex,
+      // v1.2.1: 벤치 7인 · 서브 화면 · 출석체크 · 새해 이벤트
+      BENCH_SLOTS: BENCH_SLOTS,
+      normalizeBenchArr: normalizeBenchArr,
+      autoBenchArr: autoBenchArr,
+      repairBench: repairBench,
+      benchUidMap: benchUidMap,
+      actBenchPick: actBenchPick,
+      benchPickCandidates: benchPickCandidates,
+      mySimPower: mySimPower,
+      makeBoxScore: makeBoxScore,
+      ATTEND_REWARDS: ATTEND_REWARDS,
+      attendState: attendState,
+      actAttendClaim: actAttendClaim,
+      attendCountdownText: attendCountdownText,
+      NEWYEAR_EVENT: NEWYEAR_EVENT,
+      newyearState: newyearState,
+      actNewYearClaim: actNewYearClaim,
+      nationalBodyHTML: nationalBodyHTML,
+      nationalPageHTML: nationalPageHTML,
+      best5BodyHTML: best5BodyHTML,
+      best5PageHTML: best5PageHTML,
+      passPageHTML: passPageHTML,
+      attendPageHTML: attendPageHTML,
+      newyearPageHTML: newyearPageHTML,
+      refreshSub: refreshSub,
       PATCH_NOTES: PATCH_NOTES,
       VERSION: VERSION,
       computeStandings: computeStandings,

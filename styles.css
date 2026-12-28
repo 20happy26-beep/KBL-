@@ -1251,3 +1251,137 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
   .po-bracket { gap: 4px; }
   .po-team { font-size: 11px; padding: 4px 5px; gap: 4px; }
 }
+
+/* =====================================================================
+   v1.2.1 — 벤치 7인 · 서브 화면(page) · 출석체크 · 2027 새해 이벤트
+   ===================================================================== */
+.subpage-head .subpage-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.page-back { font-weight: 800; }
+.subpage-body { padding: 0 2px 24px; display: flex; flex-direction: column; gap: 10px; }
+.sub-body { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---- 벤치 7인 ---- */
+.bench-power-line { margin-top: 8px; font-size: 11.5px; color: var(--muted); font-weight: 600; line-height: 1.5; }
+.bench-power-line b { color: var(--text); }
+.bench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bench-tile { background: var(--panel2); border: 1px solid var(--line2); border-radius: 13px; padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-width: 0; transition: border-color .15s, transform .08s; }
+.bench-tile:active { transform: scale(.985); }
+.bench-tile.empty { border-style: dashed; }
+.bench-tile .bt-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.bt-no { font-size: 10px; font-weight: 800; color: var(--blue); letter-spacing: .02em; }
+.bt-ovr { font-size: 10px; font-weight: 700; color: var(--muted); }
+.bt-ovr b { color: var(--gold); font-size: 12px; font-weight: 900; }
+.bench-tile .bt-main { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bt-name { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench-tile .bt-sub { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.bench-tile .bt-sub .stars { font-size: 9px; letter-spacing: -1px; }
+.bt-team { display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-team .ftdot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.bt-empty { min-height: 36px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.bt-empty small { font-size: 9.5px; color: var(--dim); }
+.bench-row-home { margin-top: 5px; }
+.bench-chip { opacity: .92; }
+.bench-chip .lu-pos { font-size: 9px; }
+.pcard-tag.is-bench { background: rgba(92, 200, 255, .9); color: #06121d; }
+.badge.bench { background: rgba(92, 200, 255, .16); color: #8fdcff; border-color: rgba(92, 200, 255, .4); }
+
+/* ---- 박스스코어 벤치 ---- */
+.box-bench th, .box-bench td { font-size: 11.5px; }
+.box-bench .bx-bench td { background: rgba(92, 200, 255, .06); }
+.bx-tag { margin-right: 3px; font-size: 10px; }
+.bench-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(92, 200, 255, .08); border: 1px solid rgba(92, 200, 255, .28); font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.bench-summary b { color: #8fdcff; font-weight: 800; }
+.bench-summary span { color: var(--text); }
+.bench-summary em { margin-left: auto; font-style: normal; font-weight: 800; color: var(--gold); }
+
+/* ---- 배너 (홈 · 이벤트 탭) ---- */
+.attend-banner.has { border-color: rgba(255, 184, 61, .5); background: linear-gradient(180deg, rgba(255, 184, 61, .08), var(--panel)); }
+.attend-banner .btn, .pass-link-panel .btn { margin-top: 8px; }
+
+/* ---- 출석체크 화면 ---- */
+.attend-hero { display: flex; flex-direction: column; gap: 8px; }
+.attend-hero.has { border-color: rgba(255, 184, 61, .5); background: linear-gradient(180deg, rgba(255, 184, 61, .1), var(--panel)); }
+.attend-hero.done { border-color: rgba(61, 220, 132, .45); background: linear-gradient(180deg, rgba(61, 220, 132, .08), var(--panel)); }
+.ah-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ah-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 6px; border-radius: 12px; background: var(--panel2); border: 1px solid var(--line); }
+.ah-cell small { font-size: 10px; color: var(--muted); font-weight: 700; }
+.ah-cell b { font-size: 17px; font-weight: 900; letter-spacing: -0.02em; }
+.attend-hero.has .ah-cell b { color: var(--gold); }
+.attend-hero.done .ah-cell b { color: var(--green); }
+.ah-next { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.ah-next b { color: var(--text); }
+.attend-cd { font-variant-numeric: tabular-nums; color: var(--gold); }
+.attend-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.attend-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; padding: 9px 4px; border-radius: 13px; background: var(--panel2); border: 1px solid var(--line); min-height: 92px; }
+.attend-cell .ac-day { font-size: 10px; font-weight: 900; color: var(--muted); letter-spacing: .02em; }
+.attend-cell .ac-ico { font-size: 19px; line-height: 1.1; }
+.attend-cell .ac-reward { font-size: 10.5px; font-weight: 800; line-height: 1.3; }
+.attend-cell .ac-state { font-size: 9.5px; color: var(--dim); font-weight: 700; }
+.attend-cell.done { border-color: rgba(61, 220, 132, .45); background: rgba(61, 220, 132, .09); }
+.attend-cell.done .ac-state { color: var(--green); }
+.attend-cell.today { border-color: rgba(255, 184, 61, .7); background: linear-gradient(180deg, rgba(255, 184, 61, .16), var(--panel2)); box-shadow: 0 0 14px rgba(255, 150, 40, .22); }
+.attend-cell.today .ac-state { color: var(--gold); }
+.attend-cell.today .ac-ico { animation: attendPulse 1.4s ease-in-out infinite; }
+@keyframes attendPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+@media (max-width: 380px) { .attend-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---- 2027 새해 이벤트 배너 ---- */
+.ny-banner { position: relative; overflow: hidden; border-radius: 18px; padding: 16px 14px 14px; margin-bottom: 10px; border: 1px solid rgba(140, 120, 255, .45); background: linear-gradient(160deg, #0a0f2e 0%, #141042 45%, #2a1050 100%); box-shadow: 0 10px 28px rgba(20, 10, 70, .5); }
+.ny-banner.claimed { border-color: rgba(61, 220, 132, .45); }
+.nyb-sky { position: absolute; inset: 0; pointer-events: none; }
+.nyb-sky i { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #ffe28a; box-shadow: 0 0 10px 3px rgba(255, 210, 100, .55); animation: nyTwinkle 2.2s ease-in-out infinite; }
+.nyb-sky i:nth-child(1) { top: 16%; left: 12%; }
+.nyb-sky i:nth-child(2) { top: 28%; right: 16%; animation-delay: .7s; background: #9be8ff; box-shadow: 0 0 10px 3px rgba(120, 220, 255, .5); }
+.nyb-sky i:nth-child(3) { bottom: 22%; right: 8%; animation-delay: 1.3s; background: #ffb0e0; box-shadow: 0 0 10px 3px rgba(255, 150, 220, .5); }
+@keyframes nyTwinkle { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.25); } }
+.nyb-kicker { position: relative; display: block; font-size: 10.5px; font-weight: 800; color: #a9b6ff; letter-spacing: .04em; }
+.nyb-title { position: relative; font-size: 21px; font-weight: 900; letter-spacing: -0.03em; margin: 3px 0 4px; background: linear-gradient(90deg, #ffd76a, #ff9ad5 55%, #7cc8ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.nyb-desc { position: relative; font-size: 12px; color: #c9d0ee; line-height: 1.5; margin-bottom: 10px; }
+.nyb-desc b { color: #ffe28a; }
+.ny-banner .btn { position: relative; }
+
+/* ---- 2027 새해 이벤트 화면 ---- */
+.ny-page { position: relative; overflow: hidden; border-radius: 20px; padding: 12px 12px 18px; border: 1px solid rgba(140, 120, 255, .4); background: radial-gradient(600px 320px at 50% 0%, #1c1660 0%, #0b0f2e 55%, #060818 100%); min-height: 74vh; }
+.ny-sky { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ny-star { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #fff; opacity: .7; box-shadow: 0 0 8px 2px rgba(255, 255, 255, .6); animation: nyTwinkle 2.6s ease-in-out infinite; }
+.ny-star.st1 { top: 7%; left: 9%; }
+.ny-star.st2 { top: 13%; left: 78%; animation-delay: .5s; background: #ffe28a; }
+.ny-star.st3 { top: 32%; left: 88%; animation-delay: 1.1s; background: #9be8ff; }
+.ny-star.st4 { top: 44%; left: 6%; animation-delay: 1.6s; background: #ffb0e0; }
+.ny-fw { position: absolute; width: 110px; height: 110px; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 214, 110, .95) 0deg 3deg, transparent 3deg 13deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 20%, #000 34%, transparent 72%);
+  mask: radial-gradient(circle, transparent 0 20%, #000 34%, transparent 72%);
+  animation: nyBurst 2.8s ease-out infinite; }
+.ny-fw.fw1 { top: 6%; left: 2%; }
+.ny-fw.fw2 { top: 14%; right: 0; animation-delay: .9s; filter: hue-rotate(180deg); }
+.ny-fw.fw3 { top: 30%; left: 30%; width: 130px; height: 130px; animation-delay: 1.7s; filter: hue-rotate(300deg); }
+.ny-fw.fw4 { top: 2%; left: 46%; width: 90px; height: 90px; animation-delay: 2.3s; filter: hue-rotate(60deg); }
+@keyframes nyBurst { 0% { opacity: 0; transform: scale(.2) rotate(0deg); } 12% { opacity: 1; } 55% { opacity: .85; transform: scale(1) rotate(25deg); } 100% { opacity: 0; transform: scale(1.25) rotate(40deg); } }
+.ny-top { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ny-back { background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2); }
+.ny-period { font-size: 10.5px; font-weight: 800; color: #a9b6ff; letter-spacing: .02em; }
+.ny-hero { position: relative; text-align: center; padding: 18px 6px 14px; }
+.ny-kicker { display: inline-block; font-size: 11px; font-weight: 900; letter-spacing: .16em; color: #ffd76a; text-shadow: 0 0 14px rgba(255, 200, 80, .6); }
+.ny-2027 { font-size: 74px; line-height: 1; font-weight: 900; letter-spacing: -0.04em; margin: 6px 0 6px; background: linear-gradient(180deg, #fff2b8 0%, #ffcf4a 38%, #ff8ad0 72%, #79c4ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 18px rgba(255, 190, 90, .45)); font-variant-numeric: tabular-nums; }
+.ny-zero { display: inline-block; animation: nyZero 3s ease-in-out infinite; }
+@keyframes nyZero { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-4px) rotate(8deg); } }
+.ny-title { font-size: 20px; font-weight: 900; letter-spacing: -0.03em; color: #fff; }
+.ny-msg { margin-top: 4px; font-size: 13px; color: #c9d0ee; }
+.ny-msg b { color: #ffd76a; }
+.ny-reward-card { position: relative; border-radius: 16px; padding: 12px; background: rgba(12, 16, 44, .78); border: 1px solid rgba(160, 150, 255, .35); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.nyr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 800; color: #e6eaff; margin-bottom: 8px; }
+.nyr-state { font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line2); color: var(--muted); }
+.nyr-state.ready { color: #221302; background: linear-gradient(180deg, #ffd36b, #f09a22); border-color: transparent; }
+.nyr-state.done { color: var(--green); border-color: rgba(61, 220, 132, .5); }
+.nyr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.nyr-item { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 9px 4px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); text-align: center; }
+.nyr-item i { font-style: normal; font-size: 16px; }
+.nyr-item b { font-size: 16px; font-weight: 900; color: #ffe28a; letter-spacing: -0.02em; }
+.nyr-item small { font-size: 9.5px; color: #b7c0e0; font-weight: 700; }
+.ny-claim { margin-top: 2px; }
+.ny-foot { margin-top: 10px; color: #8e98c4; }
+@media (prefers-reduced-motion: reduce) {
+  .ny-fw, .ny-star, .ny-zero, .nyb-sky i, .attend-cell.today .ac-ico { animation: none !important; }
+  .ny-fw { opacity: .5; }
+}
