@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.2.0.1
+   KBL 경영 — v1.2.0.3
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.0.1';
+  var VERSION = 'v1.2.0.3';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -83,6 +83,23 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.0.3', date: '2026-12-28', title: '리그 탭 랭크 사다리 → 안내로 이동',
+      items: [
+        '⚔️ <b>리그 탭 정리</b> — 리그 화면 맨 위의 24칸 <b>랭크 사다리</b>와 <b>🤖 AI 난이도</b> 패널을 리그 화면에서 뺐습니다. 리그 탭을 열면 바로 <b>다음 경기 · 리그 순위 · 일정</b>이 보입니다.',
+        '🏆 <b>리그 랭크 안내</b> — 리그 탭 머리의 <b>「🏆 리그 랭크 안내」</b> 버튼(또는 도움말 <b>?</b> → <b>🏆 리그 랭크</b> 탭)에서 24단계 랭크 사다리와 현재·다음 랭크의 AI 난이도를 확인할 수 있습니다.',
+        '🏅 상단바·홈의 현재 랭크 배지(예: 루키 3리그)는 그대로 유지됩니다.'
+      ]
+    },
+    {
+      version: 'v1.2.0.2', date: '2026-12-28', title: '선발 배지 위치 · 성급/종류별 카드 배경 장식',
+      items: [
+        '🏅 <b>선발 배지 위치</b> — 선발 카드의 <b>선발</b> 배지를 얼굴 한가운데(사진 상단)에서 <b>카드 오른쪽 아래(사진 우하단 · 연도 배지 위)</b>로 옮겨 선수 얼굴을 가리지 않습니다. NEW · 중복 배지와도 겹치지 않습니다.',
+        '⭐ <b>성급별 배경 장식</b> — ★3 은은한 사선 무늬·광택, ★4 원형 광채 + 별 반짝임, ★5 금빛 테두리 + 방사형 광선 + 별 반짝임으로 단계적으로 화려해집니다.',
+        '🔥 <b>종류별 배경 패턴</b> — 임팩트(불꽃 사선) · BEST5(레드/골드 무늬) · 국대(태극 느낌) · 올스타(별무늬) · 시그니처(홀로그램) · 시즌(사선 무늬)이 각자 색 콘셉트에 맞는 무늬를 더합니다. 사진(얼굴)은 가리지 않고 카드 몸체·사진 배경에만 들어갑니다.',
+        '🖼️ 카드 상세의 사진(<code>.detail-photo</code>)에도 같은 장식이 적용됩니다.'
+      ]
+    },
     {
       version: 'v1.2.0.1', date: '2026-12-28', title: '과거 시즌 선수 사진 추가',
       items: [
@@ -2610,6 +2627,15 @@
     return h;
   }
 
+  function rankHelpHTML() {
+    var h = '<div class="help-rank">';
+    h += '<p class="help-rank-lead">리그 랭크 <b>24단계</b>(루키 3리그 → 월드챔피언십 1리그)를 한눈에 보는 사다리입니다. <b>우승하면 다음 랭크로 승격</b>, 우승 외에는 같은 랭크 유지(강등 없음). 현재·다음 랭크의 AI 난이도도 함께 확인하세요.</p>';
+    h += rankLadderHTML();
+    h += aiDifficultyHTML();
+    h += '</div>';
+    return h;
+  }
+
   function leagueHTML() {
     var st = computeStandings();
     var myRow = st[0], i;
@@ -2617,10 +2643,10 @@
     var round = save.league.round;
     var total = seasonTotal();
     var h = '';
-    h += '<section class="page-head"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1><p class="page-sub">시즌 ' + save.seasonNo + ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드 · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
+    h += '<section class="page-head"><div class="page-head-row"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1>'
+      + '<button type="button" class="btn btn-ghost btn-sm rank-help-btn" data-act="open-rank-info">🏆 리그 랭크 안내</button></div>'
+      + '<p class="page-sub">시즌 ' + save.seasonNo + ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드 · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
     h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(round / total * 100) + '%"></span></div>';
-    h += rankLadderHTML();
-    h += aiDifficultyHTML();
 
     if (save.league.done) {
       var ch = teamByCode(save.league.champion);
@@ -2854,7 +2880,7 @@
     h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩800만 / 10회 ₩6,400만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩800만 / 10회 ₩6,400만 — 30개 시즌 중 무작위(균등)로 한 시즌을 뽑아 카드 지급, 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>🇰🇷 국대</b> 1회 ₩3,000만 / 10회 ₩2억 7,000만 — 실제 국가대표 선발 이력이 있는 국대 선수 ' + DATA.nationalPool.length + '명 풀, 전원 국대 ★5 (각 선수의 베스트 시즌 기록 기준).<br><b>BEST5</b> 1회 ₩2,500만 / 10회 ₩2억 2,000만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
     h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장씩).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
-    h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭에서 현재·다음 랭크 난이도를 확인하세요.</p>';
+    h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭 머리의 <b>🏆 리그 랭크 안내</b>(또는 도움말의 <b>🏆 리그 랭크</b> 탭)에서 현재·다음 랭크 난이도를 확인하세요.</p>';
     h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 · 라운드당 5경기 · 팀당 라운드 수만큼 경기. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀).<br>시즌 종료 보상 — <b>랭크가 높을수록 커집니다</b>: 루키 3리그 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2 · 훈련/강화 카드(2★5·3★1) / 월드챔피언십 1리그 우승 ₩1억 750만 · P 43,000 · 돌파권 4 · 한계카드 6 · 재분배권 4 · 훈련/강화 카드(2★28·3★8·4★3). 2~4위·5위 이하도 랭크에 따라 같은 비율로 커집니다.<br><b>루키 3리그 우승 시 ⭐ 5성 선수 선택권 ×1</b> — 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 라이브 ★5로 영입(홈·이벤트 탭에서 사용).</p>';
     h += '</div>';
     return h;
@@ -2876,15 +2902,16 @@
   }
 
   function helpSheetHTML(m) {
-    var tab = m && m.tab === 'notes' ? 'notes' : 'guide';
+    var tab = (m && (m.tab === 'notes' || m.tab === 'rank')) ? m.tab : 'guide';
     var h = '<div class="sheet-head"><h2 class="sheet-title">KBL 경영 <span class="sheet-sub">도움말 · 패치노트 ' + esc(VERSION) + '</span></h2>'
       + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
     h += '<div class="sheet-body">';
     h += '<div class="segbar help-tabs">'
       + '<button type="button" class="seg' + (tab === 'guide' ? ' on' : '') + '" data-act="help-tab" data-tab="guide">📖 도움말 · 확률표</button>'
       + '<button type="button" class="seg' + (tab === 'notes' ? ' on' : '') + '" data-act="help-tab" data-tab="notes">📜 패치노트</button>'
+      + '<button type="button" class="seg' + (tab === 'rank' ? ' on' : '') + '" data-act="help-tab" data-tab="rank">🏆 리그 랭크</button>'
       + '</div>';
-    h += tab === 'notes' ? patchNotesHTML() : helpHTML();
+    h += tab === 'notes' ? patchNotesHTML() : (tab === 'rank' ? rankHelpHTML() : helpHTML());
     h += '</div>';
     return h;
   }
@@ -3595,8 +3622,10 @@
     if (act === 'reload') { if (global.location && global.location.reload) global.location.reload(); return; }
     if (act === 'open-help') { ui.confirmBack = null; ui.helpTab = 'guide'; ui.modal = { kind: 'help', tab: 'guide' }; renderModal(); return; }
     if (act === 'open-patch') { ui.confirmBack = null; ui.helpTab = 'notes'; ui.modal = { kind: 'help', tab: 'notes' }; renderModal(); return; }
+    if (act === 'open-rank-info') { ui.confirmBack = null; ui.helpTab = 'rank'; ui.modal = { kind: 'help', tab: 'rank' }; renderModal(); return; }
     if (act === 'help-tab') {
-      ui.helpTab = node.getAttribute('data-tab') === 'notes' ? 'notes' : 'guide';
+      var htab = node.getAttribute('data-tab');
+      ui.helpTab = (htab === 'notes' || htab === 'rank') ? htab : 'guide';
       if (ui.modal && ui.modal.kind === 'help') { ui.modal.tab = ui.helpTab; renderModal(); }
       return;
     }
