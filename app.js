@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.0.0
+   KBL 경영 — v1.0.1
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.0.0';
+  var VERSION = 'v1.0.1';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;
 
@@ -47,10 +47,49 @@
   var SKILL_UP_AT = [3, 5, 7, 9];                                 // 강화 +3·+5·+7·+9 에서 스킬 레벨 +1
 
   var SET_POINT = [0, 1, 2, 4, 6, 8];                              // 카드 ★별 세트덱 포인트 (★1 1 / ★2 2 / ★3 4 / ★4 6 / ★5 8)
-  var AI_SET_BONUS = 15;                                          // AI 팀 세트덱 점수 (고정)
-  var TEAM_POWER_K = 0.07;                                        // 전력 차 → 점수 마진 계수
+  var AI_SET_BONUS = 15;                                          // AI 팀 세트덱 점수 (고정) — 내 팀 세트덱 점수와 같은 절대값
+  var TEAM_POWER_K = 0.15;                                        // 전력 차(선발 평균 OVR + 세트덱 스케일) → 점수 마진 계수 (v1.0.1 재보정: 0.07 → 0.15)
   var HOME_COURT = 2.5;                                           // 홈 어드밴티지 (마진 +2.5점)
   var BASE_SCORE = 81;                                            // 기준 팀 득점
+
+  // 라인업 슬롯: 가드 2 · 포워드 2 · 센터 1
+  var LINEUP_SLOTS = [
+    { key: 'G1', pos: 'G', name: '가드 1', short: '가드' },
+    { key: 'G2', pos: 'G', name: '가드 2', short: '가드' },
+    { key: 'F1', pos: 'F', name: '포워드 1', short: '포워드' },
+    { key: 'F2', pos: 'F', name: '포워드 2', short: '포워드' },
+    { key: 'C1', pos: 'C', name: '센터', short: '센터' }
+  ];
+  var POS_NAME = { G: '가드', F: '포워드', C: '센터' };
+
+  // 패치노트 (최신이 위)
+  var PATCH_NOTES = [
+    {
+      version: 'v1.0.1', date: '2026-12-28', title: '라인업 설정 + 전력 = 선발 5인 평균 OVR',
+      items: [
+        '👥 <b>라인업 설정</b> 추가 — <b>가드 2 · 포워드 2 · 센터 1</b> 선발 5인을 직접 선택. 자리를 누르면 그 포지션 카드만 고를 수 있고, 다른 자리의 선수를 고르면 서로 바뀝니다(스왑).',
+        '⚡ <b>자동 편성</b> 버튼 — 포지션별 최고 OVR 카드로 선발 5인을 한 번에 채웁니다.',
+        '🏅 선발로 지정된 카드에 <b>선발 배지</b> (선수단 그리드 · 라인업 화면).',
+        '📊 <b>전력 계산 변경</b> — 내 팀 전력 = <b>선발 5인 평균 OVR</b>(소수 1자리) + <b>세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8.',
+        '🏀 경기 시뮬레이션 · 박스스코어 · 선수 득점 분배도 <b>선발 5인</b> 기준으로 변경.',
+        '📈 리그 평균 · AI 팀 전력도 선발 5인 평균 OVR 기준으로 다시 맞추고, 예상 승률 계산식을 새 전력 스케일에 맞춰 재보정했습니다.',
+        '🃏 세트덱은 선발 5인 카드 기준 그대로 (같은 teamId, 전신 포함 2장 이상 → 카드 세트덱 포인트 합).',
+        '📜 도움말에 <b>패치노트</b> 탭 추가.'
+      ]
+    },
+    {
+      version: 'v1.0.0', date: '2026-12-28', title: '최초 공개',
+      items: [
+        '🏀 <b>2026–27 KBL 선수 132명</b> · 31개 시즌 카드 4,219장 · BEST5 152장 데이터.',
+        '🎴 카드 6종 — 라이브 · 시즌 · 임팩트 · 시그니처 · BEST5 · 올스타.',
+        '🎓 훈련 · ⚒ 강화 · 🔓 한계 돌파 · ⬆️ 승급.',
+        '🃏 세트덱 — 카드 ★별 세트덱 포인트, 같은 프랜차이즈 2장 이상부터 합산.',
+        '🎯 스카우트 3종 — 라이브 · 시즌 · BEST5.',
+        '⚔️ 10구단 72라운드 정규리그 · 박스스코어 · 시즌 시상.',
+        '🎁 가이드 미션 8단계 · 스카우트권 · 포지션 선택권 · 선수 선택 영입권 · BEST5 선택팩.'
+      ]
+    }
+  ];
 
   // 카드 종류 6종
   var TYPE_SPEC = {
@@ -129,6 +168,8 @@
   function r1(x) { return Math.round(x * 10) / 10; }
   function fmtAb(x) { var v = r1(x); return v % 1 === 0 ? String(v) : v.toFixed(1); }
   function pctStr(p) { var s = p.toFixed(3); return s.charAt(0) === '0' ? s.slice(1) : s; }
+  function fmtSign(x) { var v = r1(x); return (v > 0 ? '+' : '') + fmtAb(v); }
+  function fmt1(x) { return (Math.round((Number(x) || 0) * 10) / 10).toFixed(1); }
   function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
   function randInt(n) { return Math.floor(Math.random() * n); }
   function pick(arr) { return arr[randInt(arr.length)]; }
@@ -380,21 +421,45 @@
     return { total: total, home: home, away: away, vs: vs };
   }
 
-  function aiBasePower(teamCode) {
+  // AI 팀 선발 5인: 가드 2 · 포워드 2 · 센터 1 (해당 포지션 선수가 없으면 남은 선수 중 최고 OVR로 대체)
+  function aiStartingFive(teamCode) {
     var t = teamByCode(teamCode);
-    if (!t) return 300;
-    var rows = [];
-    for (var i = 0; i < DATA.liveRows.length; i++) if (DATA.liveRows[i].teamId === t.id) rows.push(DATA.liveRows[i]);
-    rows.sort(function (a, b) { return weightedAb(b.ab) - weightedAb(a.ab); });
+    if (!t) return [];
+    var rows = [], i;
+    for (i = 0; i < DATA.liveRows.length; i++) if (DATA.liveRows[i].teamId === t.id) rows.push(DATA.liveRows[i]);
+    var hasPos = { G: false, F: false, C: false };
+    for (i = 0; i < rows.length; i++) if (hasPos[rows[i].pos] !== undefined) hasPos[rows[i].pos] = true;
+    var need = ['G', 'G', 'F', 'F', 'C'], used = {}, out = [];
+    for (var s = 0; s < need.length; s++) {
+      var pos = need[s], pick = null;
+      if (hasPos[pos]) {
+        for (i = 0; i < rows.length; i++) {
+          if (used[rows[i].id] || rows[i].pos !== pos) continue;
+          if (!pick || weightedAb(rows[i].ab) > weightedAb(pick.ab)) pick = rows[i];
+        }
+      }
+      if (!pick) {
+        for (i = 0; i < rows.length; i++) {
+          if (used[rows[i].id]) continue;
+          if (!pick || weightedAb(rows[i].ab) > weightedAb(pick.ab)) pick = rows[i];
+        }
+      }
+      if (pick) { used[pick.id] = true; out.push(pick); }
+    }
+    return out;
+  }
+  // AI 팀 전력 = AI 선발 5인 평균 OVR(잠재 OVR 가중평균) + AI 세트덱 점수
+  function aiBasePower(teamCode) {
+    var five = aiStartingFive(teamCode);
+    if (!five.length) return 70 + AI_SET_BONUS;
     var sum = 0;
-    for (i = 0; i < 5 && i < rows.length; i++) sum += weightedAb(rows[i].ab);
-    // AI 팀 세트덱 점수 (고정)
-    return Math.round(sum) + AI_SET_BONUS;
+    for (var i = 0; i < five.length; i++) sum += weightedAb(five[i].ab);
+    return r1(sum / five.length) + AI_SET_BONUS;
   }
   function aiPower(teamCode) {
     var base = aiBasePower(teamCode);
     var scale = 1 + 0.03 * (save.seasonNo - 1);
-    if (save.seasonNo > 1) return Math.round((base - AI_SET_BONUS) * scale) + AI_SET_BONUS;
+    if (save.seasonNo > 1) return r1((base - AI_SET_BONUS) * scale + AI_SET_BONUS);
     return base;
   }
 
@@ -497,6 +562,7 @@
       v: 1, manager: manager, teamCode: teamCode, createdAt: Date.now(), updatedAt: Date.now(), seasonNo: 1, nextUid: 1,
       res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0 },
       roster: [], dex: [],
+      lineup: [null, null, null, null, null],
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
       league: { round: 0, results: [], myLog: [], done: false, champion: null, prize: null },
@@ -576,6 +642,8 @@
     if (o.league.champion === undefined) o.league.champion = null;
     if (o.league.prize === undefined) o.league.prize = null;
     if (o.league.results.length !== o.league.round) o.league.round = o.league.results.length;
+    // v1.0.1: 선발 라인업 (없으면 포지션별 최고 OVR 자동 편성, 깨진 값은 방어)
+    o.lineup = normalizeLineupArr(o.roster, o.lineup);
     return o;
   }
 
@@ -745,32 +813,96 @@
     };
   }
 
-  var _lineupCache = { key: '', val: null };
-  function lineup() {
-    // 간단 캐시: 로스터 길이 + 라운드/시즌과 무관하게 로스터 내용이 바뀌면 재계산 (지문 사용)
-    var fp = save.roster.length + ':' + (save.roster.length ? save.roster[save.roster.length - 1].uid + ':' + save.roster[save.roster.length - 1].enh + ':' + save.roster[save.roster.length - 1].trainLv : '') + ':' + save.seasonNo;
-    // 지문만으로는 카드 변경을 놓칠 수 있어 간단한 합계 서명을 함께 사용
-    var sig = '';
-    var i;
-    for (i = 0; i < save.roster.length; i++) sig += save.roster[i].uid + '.' + save.roster[i].star + '.' + save.roster[i].enh + '.' + save.roster[i].trainLv + '.' + save.roster[i].limitLv + ';';
-    var key = save.createdAt + '|' + fp + '|' + sig.length + '|' + sig.slice(0, 4000) + '|' + sig.slice(-200);
-    if (_lineupCache.key === key && _lineupCache.val) return _lineupCache.val;
+  /* ---- 라인업 (선발 5인: 가드 2 · 포워드 2 · 센터 1) ---- */
+  function rosterPosCount(roster, pos) {
+    var n = 0;
+    for (var i = 0; i < roster.length; i++) { var s = cardSrc(roster[i]); if (s && s.pos === pos) n++; }
+    return n;
+  }
+  // 선수단에 그 포지션 카드가 하나도 없으면 빈 자리에 아무 포지션이나 넣을 수 있다 (예: DB는 센터 카드가 없음)
+  function slotIsFlex(roster, slotIdx) { return rosterPosCount(roster, LINEUP_SLOTS[slotIdx].pos) === 0; }
+
+  function sortLineupPool(roster) {
     var arr = [];
-    for (i = 0; i < save.roster.length; i++) {
-      var c = save.roster[i];
-      arr.push({ card: c, calc: cardCalc(c) });
-    }
+    for (var i = 0; i < roster.length; i++) arr.push({ card: roster[i], calc: cardCalc(roster[i]) });
     arr.sort(function (a, b) {
       if (b.calc.ovr !== a.calc.ovr) return b.calc.ovr - a.calc.ovr;
       if (b.card.star !== a.card.star) return b.card.star - a.card.star;
       if (b.card.enh !== a.card.enh) return b.card.enh - a.card.enh;
       return a.card.uid < b.card.uid ? -1 : 1;
     });
-    var top = arr.slice(0, 5);
-    var ovrSum = 0;
-    for (i = 0; i < top.length; i++) ovrSum += top[i].calc.ovr;
-    var set = calcSetDeck(top);
-    var val = { lineup: top, all: arr, ovrSum: ovrSum, set: set, power: ovrSum + set.totalBonus };
+    return arr;
+  }
+
+  // 기존 배치(raw) 중 유효한 자리만 남기고, 빈자리는 포지션별 최고 OVR로 채운다. 깨진 값·중복·포지션 불일치는 비운다.
+  function normalizeLineupArr(roster, raw) {
+    var arr = [], i, j;
+    for (i = 0; i < 5; i++) arr.push(raw instanceof Array && typeof raw[i] === 'string' ? raw[i] : null);
+    var byUid = {};
+    for (i = 0; i < roster.length; i++) byUid[roster[i].uid] = roster[i];
+    var used = {};
+    for (i = 0; i < 5; i++) {
+      var c = arr[i] ? byUid[arr[i]] : null;
+      if (!c || used[c.uid]) { arr[i] = null; continue; }
+      var src = cardSrc(c);
+      if (!src) { arr[i] = null; continue; }
+      if (!slotIsFlex(roster, i) && src.pos !== LINEUP_SLOTS[i].pos) { arr[i] = null; continue; }
+      used[c.uid] = true;
+    }
+    var pool = sortLineupPool(roster);
+    for (i = 0; i < 5; i++) {
+      if (arr[i]) continue;
+      var pick = null;
+      if (!slotIsFlex(roster, i)) {
+        for (j = 0; j < pool.length; j++) {
+          if (!used[pool[j].card.uid] && pool[j].calc.src.pos === LINEUP_SLOTS[i].pos) { pick = pool[j]; break; }
+        }
+      }
+      if (!pick) {
+        for (j = 0; j < pool.length; j++) { if (!used[pool[j].card.uid]) { pick = pool[j]; break; } }
+      }
+      arr[i] = pick ? pick.card.uid : null;
+      if (pick) used[pick.card.uid] = true;
+    }
+    return arr;
+  }
+  function autoLineupArr(roster) { return normalizeLineupArr(roster, null); }
+
+  // save.lineup을 유효한 상태로 맞춘다 (선수 소모·포지션 불일치 등이 있으면 그 자리만 자동 보충).
+  function repairLineup() {
+    if (!save) return [null, null, null, null, null];
+    save.lineup = normalizeLineupArr(save.roster, save.lineup);
+    return save.lineup;
+  }
+
+  var _lineupCache = { key: '', val: null };
+  function lineup() {
+    if (!save) return { lineup: [], all: [], ovrSum: 0, ovrAvg: 0, count: 0, set: calcSetDeck([]), power: 0, complete: false };
+    var lu = repairLineup();
+    var i;
+    var sig = '';
+    for (i = 0; i < save.roster.length; i++) sig += save.roster[i].uid + '.' + save.roster[i].star + '.' + save.roster[i].enh + '.' + save.roster[i].trainLv + '.' + save.roster[i].limitLv + ';';
+    var key = save.createdAt + '|' + save.seasonNo + '|lu:' + lu.join(',') + '|' + sig.length + '|' + sig.slice(0, 4000) + '|' + sig.slice(-200);
+    if (_lineupCache.key === key && _lineupCache.val) return _lineupCache.val;
+    var all = sortLineupPool(save.roster);
+    var byUid = {};
+    for (i = 0; i < all.length; i++) byUid[all[i].card.uid] = all[i];
+    var starters = [], ovrSum = 0;
+    for (i = 0; i < 5; i++) {
+      var it = lu[i] ? byUid[lu[i]] : null;
+      if (!it) continue;
+      var sl = LINEUP_SLOTS[i];
+      starters.push({
+        slot: i, slotKey: sl.key, slotPos: sl.pos, slotName: sl.name, slotShort: sl.short,
+        flex: it.calc.src.pos !== sl.pos, card: it.card, calc: it.calc, ovr: it.calc.ovr
+      });
+      ovrSum += it.calc.ovr;
+    }
+    var n = starters.length;
+    var ovrAvg = n ? r1(ovrSum / n) : 0;
+    var set = calcSetDeck(starters);
+    var power = r1(ovrAvg + set.totalBonus);
+    var val = { lineup: starters, all: all, ovrSum: ovrSum, ovrAvg: ovrAvg, count: n, set: set, power: power, complete: n === 5 };
     _lineupCache = { key: key, val: val };
     return val;
   }
@@ -784,7 +916,58 @@
   function leagueAvgPower() {
     var p = leaguePowers(), s = 0, n = 0;
     for (var k in p) if (Object.prototype.hasOwnProperty.call(p, k)) { s += p[k]; n++; }
-    return n ? Math.round(s / n) : 0;
+    return n ? r1(s / n) : 0;
+  }
+
+  /* ---- 라인업 편성 액션 ---- */
+  // 한 자리에 선수를 넣는다. 그 선수가 이미 다른 자리에 있으면 두 자리를 맞바꾼다(스왑).
+  function actLineupPick(slotIdx, uid) {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var slot = LINEUP_SLOTS[slotIdx];
+    if (!slot) return { ok: false, msg: '알 수 없는 자리입니다.' };
+    var c = findCard(uid);
+    if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
+    var src = cardSrc(c);
+    if (!src) return { ok: false, msg: '카드 정보를 찾을 수 없습니다.' };
+    var flex = slotIsFlex(save.roster, slotIdx);
+    if (!flex && src.pos !== slot.pos) return { ok: false, msg: slot.name + ' 자리에는 ' + POS_NAME[slot.pos] + '(' + slot.pos + ') 카드만 넣을 수 있습니다.' };
+    var arr = repairLineup().slice();
+    if (arr[slotIdx] === uid) return { ok: true, msg: slot.name + ' 자리는 이미 ' + src.name + ' 선발입니다.', same: true };
+    var from = -1;
+    for (var i = 0; i < 5; i++) if (arr[i] === uid) from = i;
+    var outName = '';
+    if (from >= 0) {
+      var outCard = arr[slotIdx] ? findCard(arr[slotIdx]) : null;
+      arr[from] = arr[slotIdx];
+      arr[slotIdx] = uid;
+      outName = outCard ? cardSrc(outCard).name : '';
+    } else {
+      arr[slotIdx] = uid;
+    }
+    save.lineup = normalizeLineupArr(save.roster, arr);
+    saveGame();
+    var msg = from >= 0 ? (slot.name + ' ↔ ' + LINEUP_SLOTS[from].name + ' 스왑: ' + src.name + ' · ' + (outName || '빈 자리')) : (slot.name + ' 선발: ' + src.name + ' (' + slot.pos + ' · OVR ' + cardCalc(c).ovr + ')');
+    return { ok: true, msg: msg, swapped: from >= 0, fromSlot: from };
+  }
+
+  // 포지션별 최고 OVR로 선발 5인 자동 편성
+  function actAutoLineup() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    save.lineup = autoLineupArr(save.roster);
+    saveGame();
+    var L = lineup();
+    return { ok: true, msg: '⚡ 자동 편성 완료 — 선발 평균 OVR ' + fmtAb(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = 전력 ' + fmtAb(L.power), lineup: L };
+  }
+
+  // 자리 선택 모달에 보여 줄 후보 (그 포지션 카드, 없으면 전체) — OVR 순
+  function lineupPickCandidates(slotIdx) {
+    if (!save) return [];
+    var slot = LINEUP_SLOTS[slotIdx];
+    if (!slot) return [];
+    var flex = slotIsFlex(save.roster, slotIdx);
+    var pool = sortLineupPool(save.roster);
+    if (flex) return pool;
+    return pool.filter(function (it) { return it.calc.src.pos === slot.pos; });
   }
   function setDeckText(L) {
     if (!L || !L.set || !L.set.teamId || L.set.totalBonus <= 0) {
@@ -1264,7 +1447,7 @@
       if (save.league.myLog.length > 8) save.league.myLog = save.league.myLog.slice(save.league.myLog.length - 8);
       save.career.matches += 1;
       if (win) save.career.wins += 1;
-      data.my = { home: home, oppCode: oppCode, us: us, them: them, win: win, ot: mr.ot, box: box, condText: condText, myPower: L.power, oppPower: oppPow, set: L.set, ovrSum: L.ovrSum };
+      data.my = { home: home, oppCode: oppCode, us: us, them: them, win: win, ot: mr.ot, box: box, condText: condText, myPower: L.power, oppPower: oppPow, set: L.set, ovrSum: L.ovrSum, ovrAvg: L.ovrAvg };
       data.reward = reward;
     }
     data.finished = save.league.round >= TOTAL_ROUNDS;
@@ -1316,7 +1499,7 @@
      --------------------------------------------------------------- */
   var ui = {
     tab: 'home', posFilter: 'ALL', typeFilter: 'ALL', sortBy: 'ovr', rosterLimit: 48,
-    onboardName: '', onboardTeam: null, loadNotice: null,
+    onboardName: '', onboardTeam: null, loadNotice: null, helpTab: 'guide',
     modal: null, confirmBack: null, afterClose: null,
     trainSel: [0, 0, 0, 0, 0, 0], enhSel: { cards: [0, 0, 0, 0, 0, 0], dups: [] }, lbSel: { lc: 0, dups: [] },
     lastTrain: null, lastEnh: null, enhLog: [], lastPromo: null,
@@ -1450,14 +1633,20 @@
     return h;
   }
 
-  function cardForRosterHTML(c, dupCount) {
+  function cardForRosterHTML(c, dupCount, isStarter) {
     var calc = cardCalc(c);
     var foot = '';
     if (dupCount > 1 || calc.skill) {
       foot = '<div class="pcard-foot"><span class="skill-mini">🎯 ' + esc(calc.skill.name) + ' Lv.' + calc.skill.lv + '</span>'
         + (dupCount > 1 ? '<span class="dupchip">×' + dupCount + '</span>' : '') + '</div>';
     }
-    return cardShellHTML(c, calc, undefined, { foot: foot });
+    return cardShellHTML(c, calc, undefined, { foot: foot, tag: isStarter ? '선발' : '', tagCls: isStarter ? 'is-starter' : '' });
+  }
+
+  function starterUidMap() {
+    var map = {}, lu = repairLineup();
+    for (var i = 0; i < lu.length; i++) if (lu[i]) map[lu[i]] = i;
+    return map;
   }
 
   function stepperHTML(act, dataAttrs, value, minusDisabled, plusDisabled) {
@@ -1583,6 +1772,7 @@
     var v = byId('view');
     if (ui.tab === 'home') v.innerHTML = homeHTML();
     else if (ui.tab === 'roster') v.innerHTML = rosterHTML();
+    else if (ui.tab === 'lineup') v.innerHTML = lineupHTML();
     else if (ui.tab === 'scout') v.innerHTML = scoutHTML();
     else if (ui.tab === 'league') v.innerHTML = leagueHTML();
     else v.innerHTML = eventHTML();
@@ -1603,7 +1793,7 @@
     var maxPow = 1;
     for (var k in powers) if (Object.prototype.hasOwnProperty.call(powers, k) && powers[k] > maxPow) maxPow = powers[k];
     if (L.power > maxPow) maxPow = L.power;
-    var diffAvg = L.power - avg;
+    var diffAvg = r1(L.power - avg);
     var h = '';
 
     // --- 히어로
@@ -1617,21 +1807,23 @@
     // 전력 박스
     h += '<div class="power-box">';
     h += '<div class="pb-nums">'
-      + '<div class="pb-main"><small>내 팀 전력</small><b>' + L.power + '</b></div>'
-      + '<div class="pb-avg"><small>리그 평균</small><b>' + avg + '</b></div>'
-      + '<div class="pb-diff ' + (diffAvg >= 0 ? 'up' : 'down') + '">' + (diffAvg >= 0 ? '+' : '') + diffAvg + '<small>평균 대비</small></div>'
+      + '<div class="pb-main"><small>내 팀 전력</small><b>' + fmtAb(L.power) + '</b></div>'
+      + '<div class="pb-avg"><small>리그 평균</small><b>' + fmt1(avg) + '</b></div>'
+      + '<div class="pb-diff ' + (diffAvg >= 0 ? 'up' : 'down') + '">' + fmtSign(diffAvg) + '<small>평균 대비</small></div>'
       + '</div>';
     h += '<div class="pbar"><span class="pbar-fill" style="width:' + Math.round(L.power / maxPow * 100) + '%"></span><span class="pbar-avg" style="left:' + Math.round(avg / maxPow * 100) + '%"></span></div>';
-    h += '<div class="pbar-legend"><span>라인업 OVR 합 ' + L.ovrSum + '</span><span>' + (L.set.totalBonus > 0 ? '+ 세트덱 ' + L.set.totalBonus : '세트덱 없음') + '</span></div>';
+    h += '<div class="pbar-legend"><span>선발 평균 OVR ' + fmt1(L.ovrAvg) + '</span><span>' + (L.set.totalBonus > 0 ? '+ 세트덱 ' + L.set.totalBonus : '세트덱 없음') + '</span></div>';
     h += '<div class="lineup-row">';
     for (i = 0; i < L.lineup.length; i++) {
       var lu = L.lineup[i];
       h += '<button type="button" class="lu-chip" data-act="card" data-uid="' + lu.card.uid + '" style="--fc:' + esc(franchiseColor(lu.calc.src.teamId)) + '">'
-        + '<i class="fdot"></i><span class="lu-name">' + esc(lu.calc.src.name) + '</span><b>' + lu.calc.ovr + '</b>'
+        + '<i class="fdot"></i><span class="lu-pos pos-' + lu.slotPos + '">' + lu.slotPos + '</span><span class="lu-name">' + esc(lu.calc.src.name) + '</span><b>' + lu.calc.ovr + '</b>'
         + '<span class="lu-star">★' + lu.card.star + '</span></button>';
     }
     h += '</div>';
     h += '<div class="setdeck' + (L.set.bonus >= 10 ? ' full' : (L.set.bonus > 0 ? ' on' : '')) + '">🃏 ' + esc(setDeckText(L)) + '</div>';
+    h += '<button type="button" class="btn btn-outline btn-sm btn-block lineup-cta" data-act="tab" data-tab="lineup">👥 라인업 편성 → 선발 5인 바꾸기</button>';
+    h += '<p class="hint power-hint">내 팀 전력 = 선발 5인 평균 OVR ' + fmt1(L.ovrAvg) + ' + 세트덱 ' + L.set.totalBonus + ' = <b>' + fmtAb(L.power) + '</b></p>';
     h += '</div>';
     h += '</section>';
 
@@ -1657,26 +1849,27 @@
     } else if (nx) {
       var opp = teamByCode(nx.opp);
       var oppPow = teamPowerFor(nx.opp);
-      var d = L.power - oppPow;
+      var d = r1(L.power - oppPow);
       var wp = winProb(L.power, oppPow, nx.home);
       h += '<section class="panel next-panel">'
         + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">라운드 ' + nx.round + ' / ' + TOTAL_ROUNDS + '</span></div>'
         + '<div class="vs-row">'
-        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + L.power + '</span></div>'
+        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
         + '<div class="vs-mid"><span class="vs-vs">VS</span><span class="vs-venue ' + (nx.home ? 'home' : 'away') + '">' + (nx.home ? '홈' : '원정') + '</span></div>'
-        + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + oppPow + '</span></div>'
+        + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + fmtAb(oppPow) + '</span></div>'
         + '</div>'
-        + '<div class="vs-info"><span>전력 차 <b class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '+' : '') + d + '</b></span><span>예상 승률 <b>' + Math.round(wp * 100) + '%</b></span></div>'
+        + '<div class="vs-info"><span>전력 차 <b class="' + (d >= 0 ? 'up' : 'down') + '">' + fmtSign(d) + '</b></span><span>예상 승률 <b>' + Math.round(wp * 100) + '%</b></span></div>'
         + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="play-round" data-mode="game">다음 경기 진행</button>'
         + '<button type="button" class="btn btn-outline btn-lg" data-act="play-round" data-mode="round">라운드 진행 (5경기)</button></div>'
         + '</section>';
     }
 
     // --- 주력 선수
+    var starterMap = starterUidMap();
     h += '<section class="section">';
     h += '<div class="sec-head"><h2>주력 선수 <small>OVR 상위 4장</small></h2><button type="button" class="linkbtn" data-act="tab" data-tab="roster">선수단 전체 →</button></div>';
     h += '<div class="card-grid home-cards">';
-    for (i = 0; i < 4 && i < L.all.length; i++) h += cardForRosterHTML(L.all[i].card, 1);
+    for (i = 0; i < 4 && i < L.all.length; i++) h += cardForRosterHTML(L.all[i].card, 1, starterMap[L.all[i].card.uid] !== undefined);
     h += '</div></section>';
 
     // --- 보유 재화
@@ -1693,6 +1886,7 @@
     // --- 도움말 / 초기화
     h += '<section class="home-foot">'
       + '<button type="button" class="btn btn-ghost btn-block" data-act="open-help">📖 도움말 · 확률표 · 카드 종류</button>'
+      + '<button type="button" class="btn btn-ghost btn-block" data-act="open-patch">📜 패치노트 <small>' + esc(VERSION) + '</small></button>'
       + '<button type="button" class="btn btn-danger-ghost btn-block" data-act="reset-game">↺ 처음부터 다시 하기</button>'
       + '</section>';
     return h;
@@ -1756,15 +1950,97 @@
       return h;
     }
     var limit = Math.min(list.length, ui.rosterLimit);
+    var starters = starterUidMap();
     h += '<div class="card-grid">';
     for (i = 0; i < limit; i++) {
       var it = list[i];
-      h += cardForRosterHTML(it.c, counts[cardKey(it.c)] || 1);
+      h += cardForRosterHTML(it.c, counts[cardKey(it.c)] || 1, starters[it.c.uid] !== undefined);
     }
     h += '</div>';
     if (limit < list.length) {
       h += '<div class="more-row"><button type="button" class="btn btn-outline btn-block" data-act="roster-more">더 보기 (+' + Math.min(48, list.length - limit) + '장 · 남은 ' + (list.length - limit) + '장)</button></div>';
     }
+    return h;
+  }
+
+  /* ---------------------------------------------------------------
+     17-b. 라인업 화면 (선발 5인)
+     --------------------------------------------------------------- */
+  function lineupSlotHTML(L, slotIdx) {
+    var slot = LINEUP_SLOTS[slotIdx];
+    var it = null;
+    for (var k = 0; k < L.lineup.length; k++) if (L.lineup[k].slot === slotIdx) it = L.lineup[k];
+    var flex = slotIsFlex(save.roster, slotIdx);
+    var h = '<div class="slot-tile' + (it ? '' : ' empty') + '" role="button" tabindex="0" data-act="lineup-slot" data-slot="' + slotIdx + '">';
+    h += '<div class="slot-head"><span class="slot-poschip pos-' + slot.pos + '">' + slot.pos + '</span><b class="slot-name">' + slot.name + '</b>'
+      + (flex ? '<span class="slot-flex">' + POS_NAME[slot.pos] + ' 카드 없음</span>' : '')
+      + (it && it.flex ? '<span class="slot-flex">대체</span>' : '') + '</div>';
+    if (it) {
+      h += cardShellHTML(it.card, it.calc, '', { cls: 'slot-card', tag: '선발', tagCls: 'is-starter' });
+    } else {
+      h += '<div class="slot-empty">비어 있음<br><small>눌러서 선발 선택</small></div>';
+    }
+    h += '<div class="slot-foot">' + (it ? '누르면 교체' : '선발 선택') + '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function lineupHTML() {
+    var L = lineup();
+    var avg = leagueAvgPower();
+    var diff = r1(L.power - avg);
+    var h = '';
+    h += '<section class="page-head"><h1>라인업</h1><p class="page-sub">선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> · 자리를 눌러 교체 · 다른 자리 선수를 고르면 스왑</p></section>';
+
+    // 전력 요약
+    h += '<section class="panel lineup-power">';
+    h += '<div class="lp-nums">'
+      + '<div class="lp-main"><small>내 팀 전력</small><b>' + fmtAb(L.power) + '</b></div>'
+      + '<div class="lp-formula"><span>선발 평균 OVR <b>' + fmt1(L.ovrAvg) + '</b></span><span class="lp-op">+</span><span>세트덱 <b>' + L.set.totalBonus + '</b></span></div>'
+      + '<div class="lp-diff ' + (diff >= 0 ? 'up' : 'down') + '">' + fmtSign(diff) + '<small>리그 평균 ' + fmt1(avg) + '</small></div>'
+      + '</div>';
+    h += '<div class="setdeck' + (L.set.bonus >= 10 ? ' full' : (L.set.bonus > 0 ? ' on' : '')) + '">🃏 ' + esc(setDeckText(L)) + '</div>';
+    h += '</section>';
+
+    // 선발 슬롯 5개
+    h += '<section class="section">';
+    h += '<div class="sec-head"><h2>선발 5인 <small>가드 2 · 포워드 2 · 센터 1</small></h2><span class="sec-sub">평균 OVR ' + fmt1(L.ovrAvg) + '</span></div>';
+    h += '<div class="slot-grid">';
+    for (var i = 0; i < LINEUP_SLOTS.length; i++) h += lineupSlotHTML(L, i);
+    h += '</div>';
+    h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="lineup-auto">⚡ 자동 편성 <small>포지션별 최고 OVR로 채우기</small></button></div>';
+    h += '<p class="hint">' + (L.count === 5 ? '선발 평균 OVR ' + fmt1(L.ovrAvg) + ' (OVR 합 ' + L.ovrSum + ' ÷ 5) + 세트덱 ' + L.set.totalBonus + ' = <b>전력 ' + fmtAb(L.power) + '</b>' : '선발이 부족합니다 — 카드가 5장 이상 필요합니다.') + '</p>';
+    h += '<p class="hint">선수단에 그 포지션 카드가 하나도 없으면 그 자리만 아무 포지션이나 넣을 수 있습니다. 선발 카드에는 <b>선발</b> 배지가 붙습니다.</p>';
+    h += '</section>';
+    return h;
+  }
+
+  function lineupPickHTML(m) {
+    var slotIdx = m.slot, slot = LINEUP_SLOTS[slotIdx];
+    if (!slot) return sheetWrap('라인업', '<div class="notice">알 수 없는 자리입니다.</div>');
+    var flex = slotIsFlex(save.roster, slotIdx);
+    var arr = lineupPickCandidates(slotIdx);
+    var lu = repairLineup();
+    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">라인업 · ' + slot.name + '</span><h2 class="sheet-title">' + slot.name + ' 선발 선택</h2>'
+      + '<p class="stage-sub">' + (flex ? POS_NAME[slot.pos] + ' 카드가 선수단에 없어 아무 포지션이나 선택할 수 있습니다.' : POS_NAME[slot.pos] + ' (' + slot.pos + ') 카드만 고를 수 있습니다 · OVR 순')
+      + '</p></div><button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body">';
+    if (!arr.length) {
+      h += '<div class="notice">고를 수 있는 카드가 없습니다.</div>';
+    } else {
+      h += '<div class="card-grid lineup-pick-grid">';
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i], c = it.card;
+        var at = -1;
+        for (var k = 0; k < 5; k++) if (lu[k] === c.uid) at = k;
+        var tag = at === slotIdx ? '현재 선발' : (at >= 0 ? LINEUP_SLOTS[at].name + ' 자리' : '');
+        var tagCls = at === slotIdx ? 'is-starter' : (at >= 0 ? 'is-move' : '');
+        h += cardShellHTML(c, it.calc, 'data-act="lineup-pick" data-slot="' + slotIdx + '" data-uid="' + c.uid + '"', { tag: tag, tagCls: tagCls });
+      }
+      h += '</div>';
+      h += '<p class="hint center">다른 자리의 선수를 고르면 두 자리가 서로 바뀝니다(스왑).</p>';
+    }
+    h += '<div class="btn-row"><button type="button" class="btn btn-ghost btn-block" data-act="modal-close">닫기</button></div></div>';
     return h;
   }
 
@@ -1924,17 +2200,18 @@
         var L = lineup();
         var opp = teamByCode(nx.opp);
         var oppPow = teamPowerFor(nx.opp);
-        var d = L.power - oppPow;
+        var d = r1(L.power - oppPow);
         var wp = winProb(L.power, oppPow, nx.home);
         h += '<section class="panel next-panel">'
           + '<div class="sec-head"><h2>라운드 ' + nx.round + ' · 다음 경기</h2><span class="sec-sub">' + (nx.home ? '🏠 홈' : '✈️ 원정') + '</span></div>'
           + '<div class="vs-row">'
-          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + L.power + '</span></div>'
+          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
           + '<div class="vs-mid"><span class="vs-vs">VS</span></div>'
-          + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + oppPow + '</span></div>'
+          + '<div class="vs-side opp"><small>' + esc(opp.short) + '</small><b>' + esc(opp.name) + '</b><span>전력 ' + fmtAb(oppPow) + '</span></div>'
           + '</div>'
-          + '<div class="vs-info"><span>전력 차 <b class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '+' : '') + d + '</b></span><span>예상 승률 <b>' + Math.round(wp * 100) + '%</b></span></div>'
-          + '<div class="setdeck-line">🃏 ' + esc(setDeckText(L)) + ' <small>· 라인업 OVR 합 ' + L.ovrSum + ' + 세트덱 ' + L.set.bonus + ' = 전력 ' + L.power + '</small></div>'
+          + '<div class="vs-info"><span>전력 차 <b class="' + (d >= 0 ? 'up' : 'down') + '">' + fmtSign(d) + '</b></span><span>예상 승률 <b>' + Math.round(wp * 100) + '%</b></span></div>'
+          + '<div class="setdeck-line">🃏 ' + esc(setDeckText(L)) + ' <small>· 선발 평균 OVR ' + fmt1(L.ovrAvg) + ' + 세트덱 ' + L.set.bonus + ' = 전력 ' + fmtAb(L.power) + '</small></div>'
+          + '<button type="button" class="btn btn-ghost btn-sm btn-block" data-act="tab" data-tab="lineup">👥 라인업 편성</button>'
           + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="play-round" data-mode="game">다음 경기 진행</button>'
           + '<button type="button" class="btn btn-outline btn-lg" data-act="play-round" data-mode="round">라운드 진행 (5경기)</button></div>'
           + '</section>';
@@ -2074,8 +2351,9 @@
   function helpHTML() {
     var h = '';
     h += '<div class="help">';
-    h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 72라운드 정규리그를 치러 우승을 노립니다. 내 팀 전력 = <b>라인업(OVR 상위 5장) OVR 합 + 세트덱 보너스</b>. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
-    h += '<h3>🃏 세트덱</h3><p>라인업 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 2장 +2 · 3장 +4 · 4장 +7 · 5장 +10.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
+    h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 72라운드 정규리그를 치러 우승을 노립니다. 내 팀 전력 = <b>선발 5인 평균 OVR(소수 1자리) + 세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
+    h += '<h3>👥 라인업</h3><p><b>라인업</b> 탭에서 선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> — 을 직접 고릅니다. 자리를 누르면 그 포지션의 내 카드 목록(OVR 순)이 열리고, 다른 자리에 있던 선수를 고르면 두 자리가 서로 바뀝니다(스왑). <b>⚡ 자동 편성</b>은 포지션별 최고 OVR로 한 번에 채웁니다. 선발 카드에는 <b>선발</b> 배지가 붙고, 선택은 저장됩니다.<br><small class="dim">선수단에 그 포지션 카드가 하나도 없으면(예: 2026–27 DB는 센터 카드 없음) 그 자리만 아무 포지션이나 넣을 수 있습니다.</small></p>';
+    h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
     h += '<h3>🎴 카드 종류 6종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
       + '<tr><td>라이브</td><td>★1~5</td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>전 구간 없음</td><td>가능</td></tr>'
       + '<tr><td>시즌</td><td>★3~5<br><small>OVR 티어</small></td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>+5까지</td><td>가능</td></tr>'
@@ -2090,7 +2368,36 @@
     h += '<h3>🔓 한계 돌파</h3><p>최대 강화(+5)에 도달하면 같은 선수 카드 또는 <b>한계 돌파 카드</b>(2,000 EXP)로 경험치를 채워 최대 강화 +1 (최대 +10). 요구 경험치: ★1 200 / ★2 400 / ★3 1,000 / ★4 2,000 / ★5 3,000, 단 9→10 구간은 2배(★5 기준 6,000). 같은 선수 카드 재료는 그 카드의 ★ 경험치 (★1 200 … ★5 3,000).</p>';
     h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타)는 성급 고정으로 승급 불가.</p>';
     h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩500만 / 10회 ₩4,000만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩500만 / 10회 ₩4,000만 — 30개 시즌 중 선택(또는 무작위), 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>BEST5</b> 1회 ₩1,500만 / 10회 ₩1억 3,500만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
-    h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 72라운드(라운드당 5경기, 팀당 72경기, 각 상대 8경기 4홈 4원). 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀). 시즌 종료: 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2, 4위 이내 ₩2,000만 · P 8,000, 그 외 ₩800만 · P 3,000 · 한계카드 1.</p>';
+    h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 72라운드(라운드당 5경기, 팀당 72경기, 각 상대 8경기 4홈 4원). AI 팀도 <b>선발 5인 평균 OVR + 세트덱 15</b>로 전력을 계산하고, 매 시즌 +3% 성장합니다. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀). 시즌 종료: 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2, 4위 이내 ₩2,000만 · P 8,000, 그 외 ₩800만 · P 3,000 · 한계카드 1.</p>';
+    h += '</div>';
+    return h;
+  }
+
+  function patchNotesHTML() {
+    var h = '<div class="patch-notes">';
+    for (var i = 0; i < PATCH_NOTES.length; i++) {
+      var n = PATCH_NOTES[i];
+      h += '<article class="patch' + (i === 0 ? ' current' : '') + '">';
+      h += '<div class="patch-head"><span class="patch-ver">' + esc(n.version) + '</span><span class="patch-date">' + esc(n.date) + '</span>'
+        + (i === 0 ? '<span class="patch-cur">최신 · 현재 버전</span>' : '') + '</div>';
+      h += '<h3 class="patch-title">' + esc(n.title) + '</h3><ul class="patch-list">';
+      for (var j = 0; j < n.items.length; j++) h += '<li>' + n.items[j] + '</li>';
+      h += '</ul></article>';
+    }
+    h += '<p class="hint center">현재 버전 ' + esc(VERSION) + ' · KBL 경영</p>';
+    return h + '</div>';
+  }
+
+  function helpSheetHTML(m) {
+    var tab = m && m.tab === 'notes' ? 'notes' : 'guide';
+    var h = '<div class="sheet-head"><h2 class="sheet-title">KBL 경영 <span class="sheet-sub">도움말 · 패치노트 ' + esc(VERSION) + '</span></h2>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body">';
+    h += '<div class="segbar help-tabs">'
+      + '<button type="button" class="seg' + (tab === 'guide' ? ' on' : '') + '" data-act="help-tab" data-tab="guide">📖 도움말 · 확률표</button>'
+      + '<button type="button" class="seg' + (tab === 'notes' ? ' on' : '') + '" data-act="help-tab" data-tab="notes">📜 패치노트</button>'
+      + '</div>';
+    h += tab === 'notes' ? patchNotesHTML() : helpHTML();
     h += '</div>';
     return h;
   }
@@ -2150,11 +2457,11 @@
       h += '<div class="rr-hero ' + (my.win ? 'win' : 'lose') + '">';
       h += '<div class="rr-tags"><span class="rr-badge">' + (my.win ? 'WIN' : 'LOSE') + '</span>' + (my.ot ? '<span class="ot-tag">OT' + (my.ot > 1 ? my.ot : '') + '</span>' : '') + '</div>';
       h += '<div class="rr-score"><span class="rr-team me">' + esc(myTeam.short) + '</span><b class="' + (my.win ? 'w' : '') + '">' + my.us + '</b><span class="rr-col">:</span><b class="' + (!my.win ? 'w' : '') + '">' + my.them + '</b><span class="rr-team opp">' + esc(opp.short) + '</span></div>';
-      h += '<p class="rr-sub">' + (my.home ? '🏠 홈' : '✈️ 원정') + ' · 라운드 ' + data.round + ' · 컨디션 ' + my.condText + ' · 내 전력 ' + my.myPower + ' vs 상대 ' + my.oppPower + '</p>';
-      h += '<p class="rr-sub2">🃏 ' + esc(setDeckText({ set: my.set, ovrSum: my.ovrSum })) + '</p>';
+      h += '<p class="rr-sub">' + (my.home ? '🏠 홈' : '✈️ 원정') + ' · 라운드 ' + data.round + ' · 컨디션 ' + my.condText + ' · 내 전력 ' + fmtAb(my.myPower) + ' vs 상대 ' + fmtAb(my.oppPower) + '</p>';
+      h += '<p class="rr-sub2">🃏 ' + esc(setDeckText({ set: my.set })) + ' <span class="rr-avg">· 선발 평균 OVR ' + fmt1(my.ovrAvg) + ' + 세트덱 ' + (my.set ? my.set.totalBonus : 0) + ' = 전력 ' + fmtAb(my.myPower) + '</span></p>';
       h += '</div>';
 
-      h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>출전 5인</small></h3>';
+      h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인</small></h3>';
       h += '<div class="table-wrap"><table class="box-table"><thead><tr><th class="tl">선수</th><th>OVR</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
       for (i = 0; i < my.box.length; i++) {
         var b = my.box[i];
@@ -2311,7 +2618,8 @@
     var inner = '', cls = 'sheet';
     if (m.kind === 'detail') { inner = detailSheetHTML(m); cls += ' sheet-wide'; }
     else if (m.kind === 'res') { inner = sheetWrap('보유 재화 · 아이템', resModalHTML()); }
-    else if (m.kind === 'help') { inner = sheetWrap('KBL 경영 도움말', helpHTML()); cls += ' sheet-wide'; }
+    else if (m.kind === 'help') { inner = helpSheetHTML(m); cls += ' sheet-wide'; }
+    else if (m.kind === 'lineupPick') { inner = lineupPickHTML(m); cls += ' sheet-wide'; }
     else if (m.kind === 'confirm') { inner = confirmHTML(m.opts || {}); cls += ' sheet-narrow'; }
     else if (m.kind === 'stage') { var st = stageModalHTML(m.stage); inner = st.html; if (st.wide) cls += ' sheet-wide'; }
     else if (m.kind === 'roundResult') { inner = roundResultHTML(m.data); }
@@ -2377,7 +2685,8 @@
       + (hasPhoto && lp.back ? '<span class="backno">#' + esc(String(lp.back)) + '</span>' : '') + '</div>';
     b += '<div class="detail-ovr"><small>OVR</small><b>' + calc.ovr + '</b>' + (calc.ovr !== src.ovr ? '<span class="ovr-pot">시즌 OVR ' + src.ovr + '</span>' : '') + '</div>';
     b += '<p class="detail-meta">' + esc(src.team) + ' · ' + esc(yr) + '<br><span class="dim">프랜차이즈 ' + esc(fname) + '</span></p>';
-    b += '<div class="detail-badges"><span class="badge">강화 +' + c.enh + ' / +' + calc.maxEnh + '</span><span class="badge">훈련 LV ' + c.trainLv + ' / ' + calc.maxTrain + '</span>'
+    var luSlot = starterUidMap()[c.uid];
+    b += '<div class="detail-badges">' + (luSlot !== undefined ? '<span class="badge starter">👥 선발 · ' + LINEUP_SLOTS[luSlot].name + '</span>' : '') + '<span class="badge">강화 +' + c.enh + ' / +' + calc.maxEnh + '</span><span class="badge">훈련 LV ' + c.trainLv + ' / ' + calc.maxTrain + '</span>'
       + '<span class="badge sd">🃏 세트덱 포인트 ' + setPointOf(c) + '</span><span class="badge">' + '잠재 ' + esc(src.pos) + ' OVR ' + src.ovr + '</span></div>';
     b += '</div></div>';
     b += '<p class="type-desc"><b>' + esc(spec.name) + '</b> — ' + esc(typeDesc(c)) + '</p>';
@@ -2723,7 +3032,13 @@
       return;
     }
     if (act === 'reload') { if (global.location && global.location.reload) global.location.reload(); return; }
-    if (act === 'open-help') { ui.confirmBack = null; ui.modal = { kind: 'help' }; renderModal(); return; }
+    if (act === 'open-help') { ui.confirmBack = null; ui.helpTab = 'guide'; ui.modal = { kind: 'help', tab: 'guide' }; renderModal(); return; }
+    if (act === 'open-patch') { ui.confirmBack = null; ui.helpTab = 'notes'; ui.modal = { kind: 'help', tab: 'notes' }; renderModal(); return; }
+    if (act === 'help-tab') {
+      ui.helpTab = node.getAttribute('data-tab') === 'notes' ? 'notes' : 'guide';
+      if (ui.modal && ui.modal.kind === 'help') { ui.modal.tab = ui.helpTab; renderModal(); }
+      return;
+    }
     if (act === 'open-res') { if (!save) return; ui.modal = { kind: 'res' }; renderModal(); return; }
     if (act === 'modal-close') { closeModal(); return; }
 
@@ -2756,6 +3071,32 @@
     if (!save) return;   // 아래부터는 세이브가 있어야 동작
 
     if (act === 'card') { openDetail(uid); return; }
+
+    // ---- 라인업
+    if (act === 'lineup-slot') {
+      var slotIdx = parseInt(node.getAttribute('data-slot'), 10);
+      if (!(slotIdx >= 0 && slotIdx < 5)) return;
+      ui.modal = { kind: 'lineupPick', slot: slotIdx };
+      renderModal();
+      return;
+    }
+    if (act === 'lineup-pick') {
+      var lSlot = parseInt(node.getAttribute('data-slot'), 10);
+      var lRes = actLineupPick(lSlot, uid);
+      if (!lRes.ok) { toast(lRes.msg, 'warn'); return; }
+      ui.modal = null;
+      renderModal();
+      render(true);
+      if (!lRes.same) toast(lRes.msg, 'ok');
+      return;
+    }
+    if (act === 'lineup-auto') {
+      var aRes = actAutoLineup();
+      if (!aRes.ok) { toast(aRes.msg, 'warn'); return; }
+      render(true);
+      toast(aRes.msg, 'ok');
+      return;
+    }
 
     if (act === 'filter-pos') { ui.posFilter = node.getAttribute('data-pos'); ui.rosterLimit = 48; render(true); return; }
     if (act === 'filter-type') { ui.typeFilter = node.getAttribute('data-type'); ui.rosterLimit = 48; render(true); return; }
@@ -3126,6 +3467,19 @@
       teamPowerFor: teamPowerFor,
       aiBasePower: aiBasePower,
       aiPower: aiPower,
+      aiStartingFive: aiStartingFive,
+      leagueAvgPower: leagueAvgPower,
+      leaguePowers: leaguePowers,
+      winProb: winProb,
+      repairLineup: repairLineup,
+      normalizeLineupArr: normalizeLineupArr,
+      autoLineupArr: autoLineupArr,
+      actLineupPick: actLineupPick,
+      actAutoLineup: actAutoLineup,
+      lineupPickCandidates: lineupPickCandidates,
+      slotIsFlex: slotIsFlex,
+      PATCH_NOTES: PATCH_NOTES,
+      VERSION: VERSION,
       computeStandings: computeStandings,
       simulateGame: simulateGame,
       buildSchedule: buildSchedule,
@@ -3169,7 +3523,8 @@
         TRAIN_REQ: TRAIN_REQ, ENH_RATE_BASE: ENH_RATE_BASE, ENH_CARD_BONUS: ENH_CARD_BONUS,
         ENH_FAIL_BONUS: ENH_FAIL_BONUS, ENH_FAIL_CAP: ENH_FAIL_CAP, ENH_CRIT_BASE: ENH_CRIT_BASE, ENH_CRIT_DUP: ENH_CRIT_DUP,
         TYPE_SPEC: TYPE_SPEC, SET_POINT: SET_POINT, SCOUT: SCOUT, REWARD: REWARD, LIMIT_CARD_EXP: LIMIT_CARD_EXP,
-        ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS
+        ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS,
+        LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE
       }
     }
   };
