@@ -1207,3 +1207,47 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   .fanfare, .fanfare * { animation-delay: 0s !important; animation-duration: .001ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---------- v1.2.0.6: 포스트시즌 (4강 · 결승) ---------- */
+.next-panel.po { border-color: rgba(255, 184, 61, .45); }
+.next-panel.po .po-next-line { margin: 0 0 8px; font-size: 12.5px; font-weight: 800; color: #ffd28a; line-height: 1.45; }
+.sd-line.po-line { color: #ffd28a; font-weight: 800; }
+.po-panel { border-color: rgba(255, 184, 61, .35); }
+.po-bracket { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.po-round { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.po-round-name { font-size: 11px; font-weight: 900; color: var(--muted); letter-spacing: .04em; }
+.po-arrow { color: var(--dim); font-weight: 900; font-size: 16px; }
+.po-series { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
+.po-series.done { border-color: rgba(255, 184, 61, .35); }
+.po-team { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 8px; font-size: 12px; background: rgba(255, 255, 255, .03); }
+.po-team.win { background: rgba(255, 184, 61, .16); box-shadow: inset 0 0 0 1px rgba(255, 184, 61, .45); }
+.po-team.mine { color: #ffd28a; }
+.po-team.tbd { opacity: .55; }
+.po-seed { font-size: 9.5px; font-weight: 800; color: var(--dim); min-width: 20px; }
+.po-name { flex: 1; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.po-score { font-size: 14px; font-weight: 900; min-width: 14px; text-align: right; }
+.po-team.win .po-score { color: #ffd28a; }
+.po-tag { font-size: 10.5px; font-weight: 900; color: #ffd28a; border: 1px solid rgba(255, 184, 61, .5); border-radius: 999px; padding: 3px 9px; }
+.po-tally { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; border-radius: 14px; padding: 9px 10px; margin-bottom: 10px; background: var(--panel2); border: 1px solid var(--line2); }
+.po-tally.win { border-color: rgba(52, 211, 153, .55); background: rgba(52, 211, 153, .1); }
+.po-tally.lose { border-color: rgba(255, 93, 108, .45); background: rgba(255, 93, 108, .08); }
+.po-tally-name { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: .04em; }
+.po-tally b { font-size: 18px; font-weight: 900; }
+.po-tally small { font-size: 11px; color: var(--muted); font-weight: 700; }
+.po-auto-list { display: flex; flex-direction: column; gap: 4px; }
+.po-auto-row { display: flex; align-items: center; gap: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; font-size: 12px; }
+.po-auto-r { font-size: 10px; font-weight: 800; color: var(--dim); min-width: 22px; }
+.po-auto-t { font-weight: 700; color: var(--muted); }
+.po-auto-t.w { color: #fff; font-weight: 900; }
+.po-auto-row b { color: var(--muted); }
+.po-auto-w { margin-left: auto; font-size: 10.5px; color: #ffd28a; font-weight: 800; }
+.notice.po-fin { margin-top: 10px; font-weight: 800; text-align: center; }
+.po-result-box { margin-top: 8px; display: inline-flex; flex-direction: column; gap: 2px; border-radius: 12px; padding: 7px 12px; border: 1px solid rgba(255, 184, 61, .45); background: rgba(255, 184, 61, .1); }
+.po-result-box span { font-size: 10.5px; color: var(--muted); font-weight: 800; }
+.po-result-box b { font-size: 13px; color: #ffd28a; font-weight: 900; }
+.po-result-box.lose { border-color: var(--line2); background: var(--panel2); }
+.po-result-box.lose b { color: var(--text); }
+@media (max-width: 430px) {
+  .po-bracket { gap: 4px; }
+  .po-team { font-size: 11px; padding: 4px 5px; gap: 4px; }
+}

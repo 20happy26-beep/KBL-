@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.2.0.5
+   KBL 경영 — v1.2.0.6
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.0.5';
+  var VERSION = 'v1.2.0.6';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -83,6 +83,17 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.0.6', date: '2026-12-28', title: '아마추어 3리그 이상 포스트시즌 — 4강 · 결승',
+      items: [
+        '🏆 <b>포스트시즌</b> — <b>아마추어 3리그 ~ 월드챔피언십 1리그</b>는 정규리그가 끝나면 바로 시즌을 끝내지 않고 <b>포스트시즌</b>을 치릅니다. 정규리그 상위 4팀이 진출 — <b>4강: 1위 vs 4위 · 2위 vs 3위 (3판 2선)</b> → <b>결승: 4강 승자끼리 (5판 3선)</b>. 상위 시드가 4강 1·3차전, 결승 1·3·5차전 홈 경기입니다. 루키 3~1리그는 지금처럼 정규리그 1위가 우승·승격(포스트시즌 없음).',
+        '🎮 <b>진행</b> — 홈·리그의 <b>「다음 경기 진행」</b> 버튼으로 포스트시즌 경기도 한 경기씩 진행합니다. 결과 창에 <b>시리즈 전적</b>(예: 4강 2-1)이 함께 표시되고, 내 팀이 없는 시리즈(다른 쪽 4강 · 내 팀 탈락 후 남은 대진)는 <b>자동 시뮬</b>로 진행됩니다. 내 팀이 탈락하거나 결승이 끝나면 남은 경기를 자동으로 마치고 시상식이 열립니다.',
+        '⚔️ <b>리그 화면</b>에 <b>🏆 포스트시즌 대진 브래킷</b>(4강 2경기 + 결승, 시리즈 스코어)을 추가했습니다. 홈·리그의 다음 경기 패널에는 <b>「🏆 포스트시즌 4강 1차전 · vs OO (시리즈 0-0)」</b>처럼 표시되고, 포스트시즌 중에는 「라운드 진행 (5경기)」 버튼이 나오지 않습니다.',
+        '🥇 <b>보상·승격</b> — <b>포스트시즌 우승 = 시즌 우승</b> → 다음 랭크 승격 + 우승 보상(seasonPrizeFor 우승 티어). 포스트시즌에서 탈락하면 승격 없음(같은 랭크 유지)이고 보상은 정규리그 최종 순위(2~4위 / 5위 이하) 기준입니다. 시상식에 <b>포스트시즌 결과 요약</b>(4강 탈락 · 결승 탈락(준우승) · 우승)을 표시합니다. 루키 3리그 우승 5성 선수 선택권은 루키 3리그 전용 그대로입니다.',
+        '💾 <b>저장</b> — 포스트시즌 대진·시리즈 스코어·진행 상태를 <code>save.league.po</code>에 저장합니다. v1.2.0.5 저장 호환: 정규리그 진행 중이면 po=null, 이미 정규리그가 끝난 저장은 불러올 때 포스트시즌 대진을 새로 편성합니다(이미 시즌이 종료된 저장은 그대로). 깨진 po 데이터는 방어합니다.',
+        '📖 도움말에 <b>🏆 포스트시즌</b> 규칙을 추가했습니다.'
+      ]
+    },
     {
       version: 'v1.2.0.5', date: '2026-12-28', title: 'BEST5 영입 절차 · 상점 탭 · 조커 카드 · 홀로그램 큐브',
       items: [
@@ -778,6 +789,228 @@
     return list;
   }
 
+  /* ---------------------------------------------------------------
+     4-b. 포스트시즌 (v1.2.0.6) — 아마추어 3리그(idx 3) 이상: 4강(3판 2선) → 결승(5판 3선)
+     save.league.po = { rankBefore, seeds:[1~4위], rounds:[ { key:'sf', series:[sf1(1vs4), sf2(2vs3)] }, { key:'final', series:[결승] } ], champion, done }
+     시리즈 = { id, name, bestOf, high, low, winsH, winsL, games:[{n,h,a,hs,as,ot,condH,condA}], winner }
+     --------------------------------------------------------------- */
+  var PO_MIN_RANK = 3;                                             // 아마추어 3리그 = 인덱스 3 (루키 3~1은 정규리그 1위 = 우승)
+  function poEligible(rankIdx) { return (rankIdx === undefined ? curRank() : rankIdx) >= PO_MIN_RANK; }
+  function poSeriesNeed(bestOf) { return Math.ceil(bestOf / 2); }
+  function poValidTeam(code) { return !!(code && teamByCode(code)); }
+  function poMakeSeries(id, name, bestOf, high, low) {
+    return { id: id, name: name, bestOf: bestOf, high: high || null, low: low || null, winsH: 0, winsL: 0, games: [], winner: null };
+  }
+  function poFinalSeries(po) { return po.rounds[1].series[0]; }
+  function poCreate() {
+    if (!save || save.league.done) return null;
+    var rk = curRank();
+    if (!poEligible(rk)) return null;
+    var st = computeStandings();
+    if (!st || st.length < 4) return null;
+    var seeds = [st[0].code, st[1].code, st[2].code, st[3].code];
+    save.league.po = {
+      rankBefore: rk, seeds: seeds, done: false, champion: null,
+      rounds: [
+        { key: 'sf', name: '4강', bestOf: 3, series: [poMakeSeries('sf1', '4강', 3, seeds[0], seeds[3]), poMakeSeries('sf2', '4강', 3, seeds[1], seeds[2])] },
+        { key: 'final', name: '결승', bestOf: 5, series: [poMakeSeries('final', '결승', 5, null, null)] }
+      ]
+    };
+    return save.league.po;
+  }
+  // 포스트시즌 단계(정규리그 종료 후 ~ 시즌 종료 전, po 있고 아직 done 아님)
+  function poPhase() {
+    return !!(save && !save.league.done && save.league.po && save.league.round >= seasonTotal() && !save.league.po.done);
+  }
+  function poPopulateFinal(po) {
+    var sf = po.rounds[0].series, f = poFinalSeries(po);
+    if (f.high && f.low) return;
+    if (!sf[0].winner || !sf[1].winner) return;
+    var a = sf[0].winner, b = sf[1].winner;
+    var ia = po.seeds.indexOf(a), ib = po.seeds.indexOf(b);
+    if (ia >= 0 && ib >= 0 && ib < ia) { var t = a; a = b; b = t; }
+    f.high = a; f.low = b;
+  }
+  // 다음에 치를 시리즈 (4강 sf1 → sf2 → 결승, 시리즈는 끝날 때까지)
+  function poNextSeries(po) {
+    poPopulateFinal(po);
+    var r, i, rounds = po.rounds;
+    for (r = 0; r < rounds.length; r++) {
+      var sr = rounds[r].series;
+      for (i = 0; i < sr.length; i++) {
+        if (sr[i].winner) continue;
+        if (rounds[r].key === 'final' && (!sr[i].high || !sr[i].low)) return null;
+        return sr[i];
+      }
+    }
+    return null;
+  }
+  // 홈 배정: 1·3·5차전 = 상위 시드(high) 홈, 2·4차전 = 하위 시드(low) 홈
+  function poSimGame(series) {
+    var n = series.games.length + 1;
+    var homeIsHigh = (n % 2 === 1);
+    var h = homeIsHigh ? series.high : series.low;
+    var a = homeIsHigh ? series.low : series.high;
+    var sim = simulateGame(h, a);
+    series.games.push({ n: n, h: h, a: a, hs: sim.hs, as: sim.as, ot: sim.ot, condH: r1(sim.hcond), condA: r1(sim.acond) });
+    if (sim.hs > sim.as) { if (homeIsHigh) series.winsH++; else series.winsL++; }
+    else { if (homeIsHigh) series.winsL++; else series.winsH++; }
+    var need = poSeriesNeed(series.bestOf);
+    if (series.winsH >= need) series.winner = series.high;
+    else if (series.winsL >= need) series.winner = series.low;
+    return series.games[series.games.length - 1];
+  }
+  function poAutoSeries(series) { var g = 0; while (!series.winner && g++ < 12) poSimGame(series); }
+  function poAutoComplete(po) {
+    var guard = 0, s;
+    while (guard++ < 40) {
+      s = poNextSeries(po);
+      if (!s) break;
+      poAutoSeries(s);
+      poPopulateFinal(po);
+    }
+    var f = poFinalSeries(po);
+    if (f.winner) po.champion = f.winner;
+    return po;
+  }
+  // 내 팀이 아직 포스트시즌에 살아 있는가 (내 경기가 남아 있는가)
+  function poMyAlive(po) {
+    if (!po || po.done) return false;
+    var mine = save.teamCode;
+    var sf = po.rounds[0].series, i;
+    for (i = 0; i < sf.length; i++) {
+      if (sf[i].high === mine || sf[i].low === mine) {
+        if (!sf[i].winner) return true;
+        if (sf[i].winner !== mine) return false;
+        poPopulateFinal(po);
+        var f = poFinalSeries(po);
+        return !f.winner;
+      }
+    }
+    return false;
+  }
+  // 내 4강이 끝났고 내가 이겼으면 다른 쪽 4강을 자동 완료해 결승 대진을 확정
+  function poSyncLite(po) {
+    var sf = po.rounds[0].series, mine = save.teamCode;
+    for (var i = 0; i < sf.length; i++) {
+      if ((sf[i].high === mine || sf[i].low === mine) && sf[i].winner === mine) {
+        poAutoSeries(sf[1 - i]);
+        poPopulateFinal(po);
+      }
+    }
+  }
+  function poFixtureOf(s, roundKey) {
+    var mine = save.teamCode;
+    var gameNo = s.games.length + 1;
+    var iAmHigh = (s.high === mine);
+    var homeHigh = (gameNo % 2 === 1);
+    return {
+      po: true, series: s, roundKey: roundKey, roundName: s.name, gameNo: gameNo, bestOf: s.bestOf,
+      need: poSeriesNeed(s.bestOf), home: homeHigh === iAmHigh, opp: iAmHigh ? s.low : s.high,
+      myWins: iAmHigh ? s.winsH : s.winsL, oppWins: iAmHigh ? s.winsL : s.winsH
+    };
+  }
+  function poNextFixture() {
+    if (!save || save.league.done || !poPhase()) return null;
+    var po = save.league.po;
+    poPopulateFinal(po);
+    var mine = save.teamCode, rounds = po.rounds, r, i;
+    for (r = 0; r < rounds.length; r++) {
+      if (rounds[r].key === 'final') {
+        var f = rounds[r].series[0];
+        if (!f.high || !f.low || f.winner) continue;
+        if (f.high === mine || f.low === mine) return poFixtureOf(f, 'final');
+        continue;
+      }
+      var sr = rounds[r].series;
+      for (i = 0; i < sr.length; i++) {
+        if (sr[i].winner) continue;
+        if (sr[i].high === mine || sr[i].low === mine) return poFixtureOf(sr[i], 'sf');
+      }
+    }
+    return null;
+  }
+  function poSeriesScoreText(s, forTeam) {
+    var w = (s.high === forTeam) ? s.winsH : s.winsL;
+    var l = (s.high === forTeam) ? s.winsL : s.winsH;
+    return w + '-' + l;
+  }
+  function poMyRegularRank() {
+    var st = computeStandings();
+    for (var i = 0; i < st.length; i++) if (st[i].code === save.teamCode) return st[i].rank;
+    return 0;
+  }
+  // 내 팀 포스트시즌 결과 요약 (시상식 · 결과 창용)
+  function poResultOf(po) {
+    if (!po) return null;
+    var mine = save.teamCode;
+    if (po.seeds.indexOf(mine) < 0) return { stage: 'miss', label: '포스트시즌 진출 실패 (정규리그 ' + poMyRegularRank() + '위)' };
+    var sf = po.rounds[0].series, mySf = null, i;
+    for (i = 0; i < sf.length; i++) if (sf[i].high === mine || sf[i].low === mine) mySf = sf[i];
+    if (mySf && mySf.winner && mySf.winner !== mine) return { stage: 'sf', label: '4강 탈락 (4강 ' + poSeriesScoreText(mySf, mine) + ')' };
+    var f = poFinalSeries(po);
+    if (f && (f.high === mine || f.low === mine)) {
+      if (f.winner === mine) return { stage: 'champion', label: '포스트시즌 우승 (결승 ' + poSeriesScoreText(f, mine) + ')' };
+      if (f.winner) return { stage: 'final', label: '결승 탈락 · 준우승 (결승 ' + poSeriesScoreText(f, mine) + ')' };
+    }
+    if (!po.done) return { stage: 'ongoing', label: '포스트시즌 진행 중' };
+    return { stage: 'out', label: '포스트시즌 종료' };
+  }
+  // 저장된 po 검증 · 복구 (깨졌으면 null → 비호환/손상 방어)
+  function poRepair(po) {
+    if (!po || typeof po !== 'object') return null;
+    if (!(po.seeds instanceof Array) || po.seeds.length !== 4) return null;
+    var uniq = {}, i, g;
+    for (i = 0; i < 4; i++) { if (!poValidTeam(po.seeds[i]) || uniq[po.seeds[i]]) return null; uniq[po.seeds[i]] = 1; }
+    if (!(po.rounds instanceof Array) || po.rounds.length !== 2) return null;
+    var r0 = po.rounds[0], r1 = po.rounds[1];
+    if (!r0 || !r1 || !(r0.series instanceof Array) || r0.series.length !== 2 || !(r1.series instanceof Array) || r1.series.length !== 1) return null;
+    r0.key = 'sf'; r0.name = '4강'; r0.bestOf = 3; r1.key = 'final'; r1.name = '결승'; r1.bestOf = 5;
+    var sf = r0.series, f = r1.series[0];
+    if (!sf[0] || sf[0].high !== po.seeds[0] || sf[0].low !== po.seeds[3]) return null;
+    if (!sf[1] || sf[1].high !== po.seeds[1] || sf[1].low !== po.seeds[2]) return null;
+    if (!f || typeof f !== 'object') return null;
+    sf[0].id = 'sf1'; sf[1].id = 'sf2'; f.id = 'final';
+    sf[0].name = sf[1].name = '4강'; f.name = '결승';
+    sf[0].bestOf = sf[1].bestOf = 3; f.bestOf = 5;
+    for (i = 0; i < 2; i++) {
+      var s = sf[i], wh = 0, wl = 0;
+      if (!(s.games instanceof Array)) s.games = [];
+      for (g = 0; g < s.games.length; g++) {
+        var gm = s.games[g];
+        if (!gm || typeof gm !== 'object' || typeof gm.hs !== 'number' || typeof gm.as !== 'number' || gm.hs === gm.as) return null;
+        if (!((gm.h === s.high && gm.a === s.low) || (gm.h === s.low && gm.a === s.high))) return null;
+        if (gm.h === s.high) { if (gm.hs > gm.as) wh++; else wl++; } else { if (gm.hs > gm.as) wl++; else wh++; }
+      }
+      s.winsH = wh; s.winsL = wl;
+      s.winner = wh >= 2 ? s.high : (wl >= 2 ? s.low : null);
+    }
+    // 결승 대진은 4강 승자로 다시 채운다 (기존 결승 기록이 새 대진과 안 맞으면 초기화)
+    f.high = null; f.low = null; f.winner = null; f.winsH = 0; f.winsL = 0;
+    if (!(f.games instanceof Array)) f.games = [];
+    if (sf[0].winner && sf[1].winner) {
+      var hi = sf[0].winner, lo = sf[1].winner;
+      if (po.seeds.indexOf(hi) > po.seeds.indexOf(lo)) { var t = hi; hi = lo; lo = t; }
+      f.high = hi; f.low = lo;
+      var fwh = 0, fwl = 0, okF = true;
+      for (g = 0; g < f.games.length; g++) {
+        var fg = f.games[g];
+        if (!fg || typeof fg !== 'object' || typeof fg.hs !== 'number' || typeof fg.as !== 'number' || fg.hs === fg.as) { okF = false; break; }
+        if (!((fg.h === hi && fg.a === lo) || (fg.h === lo && fg.a === hi))) { okF = false; break; }
+        if (fg.h === hi) { if (fg.hs > fg.as) fwh++; else fwl++; } else { if (fg.hs > fg.as) fwl++; else fwh++; }
+      }
+      if (!okF) { f.games = []; fwh = 0; fwl = 0; }
+      f.winsH = fwh; f.winsL = fwl;
+      f.winner = fwh >= 3 ? hi : (fwl >= 3 ? lo : null);
+    } else {
+      f.games = [];
+    }
+    po.champion = f.winner || null;
+    po.done = !!po.done;
+    if (po.done && !po.champion) return null;
+    return po;
+  }
+
   function nextFixture() {
     if (!save) return null;
     var r = save.league.round;
@@ -827,7 +1060,7 @@
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
       pass: { weekly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' }, monthly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' } },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
-      league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], done: false, champion: null, prize: null },
+      league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], done: false, champion: null, prize: null, po: null },
       career: { matches: 0, wins: 0, seasons: 0, scouts: 0 }
     };
   }
@@ -932,6 +1165,15 @@
     if (o.league.champion === undefined) o.league.champion = null;
     if (o.league.prize === undefined) o.league.prize = null;
     if (o.league.results.length !== o.league.round) o.league.round = o.league.results.length;
+    // v1.2.0.6: 포스트시즌 상태 save.league.po — 없는 저장(v1.2.0.5)은 null로 시작, 깨진 값은 방어
+    if (o.league.po === undefined || o.league.po === null) o.league.po = null;
+    else {
+      var fixedPo = poRepair(o.league.po);
+      if (!fixedPo) o.league.po = null;
+      else if (!o.league.done && (o.league.round < o.league.total || o.rank < PO_MIN_RANK)) o.league.po = null;
+      else o.league.po = fixedPo;
+    }
+
     // v1.0.1: 선발 라인업 (없으면 포지션별 최고 OVR 자동 편성, 깨진 값은 방어)
     o.lineup = normalizeLineupArr(o.roster, o.lineup);
     return o;
@@ -2060,7 +2302,17 @@
 
   function doPlayRound(mode) {
     if (!save) return;
-    if (save.league.done || save.league.round >= seasonTotal()) { toast('정규시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return; }
+    if (save.league.done) { toast('시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return; }
+    if (save.league.round >= seasonTotal()) {
+      if (poPhase()) { doPlayPo(); return; }
+      if (poEligible(curRank())) {
+        // v1.2.0.6: 정규리그 종료 후 포스트시즌 단계 (po 없으면 편성 / 내 팀 없으면 자동 종료)
+        finishSeasonIfNeeded();
+        if (poPhase()) doPlayPo();
+        return;
+      }
+      toast('정규시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return;
+    }
     var r = save.league.round;
     var roundGames = SCHEDULE[r];
     if (!roundGames) { toast('일정을 불러오지 못했습니다.', 'warn'); return; }
@@ -2100,15 +2352,37 @@
       data.reward = reward;
     }
     data.finished = save.league.round >= seasonTotal();
+    // v1.2.0.6: 아마추어 3리그 이상은 정규리그 종료 → 포스트시즌 4강 편성
+    if (data.finished && poEligible(curRank())) {
+      var po0 = save.league.po ? poRepair(save.league.po) : null;
+      if (!po0) po0 = poCreate();
+      save.league.po = po0;
+      if (po0 && poMyAlive(po0)) data.poStart = true;
+    }
     saveGame();
     renderHeader();
     ui.modal = { kind: 'roundResult', data: data };
     renderModal();
-    if (data.finished) ui.afterClose = function () { finishSeasonIfNeeded(); };
+    if (data.finished) {
+      if (data.poStart) ui.afterClose = function () { ui.tab = 'league'; render(); toast('🏆 정규리그 종료 — 포스트시즌 4강 대진이 편성되었습니다.', 'ok'); };
+      else ui.afterClose = function () { finishSeasonIfNeeded(); };
+    }
   }
 
   function finishSeasonIfNeeded() {
     if (!save || save.league.done || save.league.round < seasonTotal()) return;
+    // v1.2.0.6: 아마추어 3리그 이상 — 정규리그 후 포스트시즌 (내 팀이 살아 있으면 경기 대기, 아니면 자동 완료 후 시상식)
+    if (poEligible(curRank())) {
+      var po = save.league.po ? poRepair(save.league.po) : null;
+      if (!po) po = poCreate();
+      if (po) {
+        save.league.po = po;
+        if (poMyAlive(po)) { saveGame(); return; }
+        poAutoComplete(po);
+        finishPostseason();
+        return;
+      }
+    }
     var st = computeStandings();
     var champ = st[0].code;
     var myRank = 1;
@@ -2146,11 +2420,123 @@
     toast('🏆 시즌 ' + save.seasonNo + ' 종료! 우승: ' + teamName(champ) + (promoted ? ' · ' + RANKS[save.rank].name + '로 승격!' : ''), 'ok');
   }
 
+  // v1.2.0.6: 포스트시즌 종료 처리 — 포스트시즌 우승 = 시즌 우승 (승격·우승 보상), 탈락 시 정규리그 최종 순위 기준 보상
+  function finishPostseason() {
+    if (!save || save.league.done) return;
+    var po = save.league.po;
+    if (!po) return;
+    poAutoComplete(po);
+    var f = poFinalSeries(po);
+    var champ = f.winner || po.champion;
+    if (!champ) return;
+    po.champion = champ;
+    po.done = true;
+    var st = computeStandings();
+    var myRank = 1, i;
+    for (i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRank = st[i].rank;
+    var rankBefore = (po.rankBefore !== undefined && po.rankBefore !== null) ? po.rankBefore : curRank();
+    var mine = champ === save.teamCode;
+    var tier = mine ? 'champion' : (myRank <= 4 ? 'top4' : 'rest');
+    save.league.done = true;
+    save.league.champion = champ;
+    var prize = seasonPrizeFor(rankBefore, tier);
+    save.res.cash += prize.cash;
+    save.res.pt += prize.pt;
+    save.res.tbreak = (save.res.tbreak || 0) + prize.tbreak;
+    save.res.limitCard = (save.res.limitCard || 0) + prize.limitCard;
+    save.res.reroll = (save.res.reroll || 0) + prize.reroll;
+    for (var s = 1; s <= 5; s++) {
+      if (prize.tc[s]) save.res.tc[s] = (save.res.tc[s] || 0) + prize.tc[s];
+      if (prize.hc[s]) save.res.hc[s] = (save.res.hc[s] || 0) + prize.hc[s];
+    }
+    // 우승 시 다음 랭크 승격 (5성 선수 선택권은 루키 3리그 우승 전용 — 포스트시즌은 아마추어 이상이라 해당 없음)
+    var promoted = false, fiveStar = false;
+    if (mine) {
+      if (rankBefore < RANKS.length - 1) { save.rank = rankBefore + 1; promoted = true; }
+      if (rankBefore === 0) { save.res.fiveStarTicket = (save.res.fiveStarTicket || 0) + 1; fiveStar = true; }
+    }
+    var poRes = poResultOf(po);
+    save.league.prize = {
+      rank: myRank, champion: champ, tier: tier, rankBefore: rankBefore, rankAfter: curRank(), promoted: promoted, fiveStarTicket: fiveStar ? 1 : 0,
+      cash: prize.cash, pt: prize.pt, tbreak: prize.tbreak, limitCard: prize.limitCard, reroll: prize.reroll, tc: prize.tc, hc: prize.hc,
+      po: poRes
+    };
+    save.career.seasons = (save.career.seasons || 0) + 1;
+    saveGame();
+    renderHeader();
+    ui.modal = { kind: 'seasonEnd' };
+    renderModal();
+    toast('🏆 시즌 ' + save.seasonNo + ' 종료! 포스트시즌 우승: ' + teamName(champ) + (promoted ? ' · ' + RANKS[save.rank].name + '로 승격!' : ''), 'ok');
+  }
+
+  // v1.2.0.6: 포스트시즌 한 경기 진행 — 내 팀 경기 1경기(앞의 내 팀 없는 시리즈는 자동 완료)
+  function doPlayPo() {
+    if (!save || save.league.done) return;
+    var po = save.league.po;
+    if (!po && poEligible(curRank())) po = poCreate();
+    if (!po) { toast('포스트시즌 대진을 찾을 수 없습니다.', 'warn'); return; }
+    save.league.po = po;
+    if (!poMyAlive(po)) { finishSeasonIfNeeded(); return; }
+    var mine = save.teamCode;
+    var autoList = [], mySeries = null, myGame = null, guard = 0;
+    while (guard++ < 40) {
+      var s = poNextSeries(po);
+      if (!s) break;
+      if (s.high === mine || s.low === mine) {
+        var before = s.games.length;
+        poSimGame(s);
+        mySeries = s; myGame = s.games[before];
+        break;
+      }
+      // 내 팀이 없는 시리즈(다른 쪽 4강 등)는 자동 시뮬로 끝까지 진행
+      poAutoSeries(s);
+      poPopulateFinal(po);
+      autoList.push({ id: s.id, name: s.name, high: s.high, low: s.low, winsH: s.winsH, winsL: s.winsL, winner: s.winner });
+    }
+    if (!myGame || !mySeries) { finishSeasonIfNeeded(); return; }
+    poSyncLite(po);
+    var home = myGame.h === mine;
+    var us = home ? myGame.hs : myGame.as, them = home ? myGame.as : myGame.hs;
+    var win = us > them;
+    var L = lineup();
+    var box = makeBoxScore(us, L.lineup);
+    var reward = grantMatchReward(win);
+    var condDelta = home ? myGame.condH : myGame.condA;
+    var condText = Math.abs(condDelta) < 2 ? '보통' : (condDelta > 0 ? '좋음' : '나쁨');
+    var oppCode = home ? myGame.a : myGame.h;
+    var oppPow = teamPowerFor(oppCode);
+    var iAmHigh = mySeries.high === mine;
+    var myWins = iAmHigh ? mySeries.winsH : mySeries.winsL;
+    var oppWins = iAmHigh ? mySeries.winsL : mySeries.winsH;
+    var label = mySeries.name + ' ' + myGame.n + '차전';
+    save.league.myLog.push({
+      seasonNo: save.seasonNo, round: myGame.n, poLabel: label, home: home, opp: oppCode, us: us, them: them, win: win, ot: myGame.ot,
+      cond: condText, box: box, myPower: L.power, oppPower: oppPow
+    });
+    if (save.league.myLog.length > 8) save.league.myLog = save.league.myLog.slice(save.league.myLog.length - 8);
+    save.career.matches += 1;
+    if (win) save.career.wins += 1;
+    var alive = poMyAlive(po);
+    var data = {
+      mode: 'po', roundName: mySeries.name, gameNo: myGame.n, bestOf: mySeries.bestOf, need: poSeriesNeed(mySeries.bestOf),
+      seriesDone: !!mySeries.winner, seriesWinner: mySeries.winner,
+      myWins: myWins, oppWins: oppWins,
+      my: { home: home, oppCode: oppCode, us: us, them: them, win: win, ot: myGame.ot, box: box, condText: condText, myPower: L.power, oppPower: oppPow, set: L.set, ovrSum: L.ovrSum, ovrAvg: L.ovrAvg },
+      auto: autoList, alive: alive, finished: !alive, champion: po.champion || null,
+      resultLabel: alive ? '' : ((poResultOf(po) || {}).label || ''), reward: reward
+    };
+    saveGame();
+    renderHeader();
+    ui.modal = { kind: 'poResult', data: data };
+    renderModal();
+    if (!alive) ui.afterClose = function () { finishSeasonIfNeeded(); };
+  }
+
   function doNewSeason() {
     if (!save) return;
     if (!save.league.done) { toast('정규시즌이 아직 끝나지 않았습니다.', 'warn'); return; }
     save.seasonNo += 1;
-    save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], done: false, champion: null, prize: null };
+    save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], done: false, champion: null, prize: null, po: null };
     saveGame();
     ui.modal = null; ui.confirmBack = null; ui.afterClose = null;
     ui.tab = 'league';
@@ -2519,7 +2905,7 @@
     h += '<section class="home-hero">';
     h += '<div class="hh-top"><span class="hh-badge">' + esc(team.short) + '</span>'
       + '<span class="hh-rank">🪜 ' + esc(curRankInfo().name) + '</span>'
-      + '<span class="hh-season">시즌 ' + save.seasonNo + ' · 라운드 ' + save.league.round + ' / ' + seasonTotal() + '</span></div>';
+      + '<span class="hh-season">시즌 ' + save.seasonNo + ' · ' + (poPhase() ? '🏆 포스트시즌' : '라운드 ' + save.league.round + ' / ' + seasonTotal()) + '</span></div>';
     h += '<h1 class="hh-team">' + esc(team.name) + '</h1>';
     h += '<p class="hh-manager">감독 ' + esc(save.manager) + '</p>';
     h += '<div class="hh-record"><span class="rank-pill">리그 ' + myRow.rank + '위</span><span>' + myRow.w + '승 ' + myRow.l + '패</span><span>승률 ' + pctStr(myRow.pct) + '</span>'
@@ -2576,16 +2962,36 @@
 
     // --- 다음 경기
     var nx = nextFixture();
+    var px = poPhase() ? poNextFixture() : null;
     if (save.league.done) {
       var ch = teamByCode(save.league.champion);
       var mine = save.league.champion === save.teamCode;
       h += '<section class="panel next-panel season-done' + (mine ? ' mine' : '') + '">'
         + '<div class="sec-head"><h2>🏆 시즌 ' + save.seasonNo + ' 종료</h2><span class="rank-badge sm">' + esc(rankOf(save.league.prize && save.league.prize.rankBefore !== undefined ? save.league.prize.rankBefore : curRank()).name) + '</span></div>'
         + '<p class="sd-line">우승: <b>' + esc(ch.name) + '</b>' + (mine ? ' — 🎉 우리 팀 우승!' : '') + '</p>'
+        + (save.league.prize && save.league.prize.po ? '<p class="sd-line po-line">🏆 ' + esc(save.league.prize.po.label) + '</p>' : '')
         + '<p class="hint">우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)' + (save.league.prize && save.league.prize.promoted ? ' · ⬆️ <b>' + esc(curRankInfo().name) + '</b>로 승격!' : '') + '</p>'
         + ((save.res.fiveStarTicket || 0) > 0 && save.league.prize && save.league.prize.fiveStarTicket ? '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="use-five-star">⭐ 5성 선수 선택 →</button>' : '')
         + '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="season-detail">시상 결과</button>'
         + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div></section>';
+    } else if (px) {
+      // v1.2.0.6: 포스트시즌 다음 경기
+      var pOpp = teamByCode(px.opp);
+      var pOppPow = teamPowerFor(px.opp);
+      var pDiff = r1(L.power - pOppPow);
+      var pWp = winProb(L.power, pOppPow, px.home);
+      h += '<section class="panel next-panel po">'
+        + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">🏆 포스트시즌 · ' + esc(px.roundName) + ' ' + px.gameNo + '차전</span></div>'
+        + '<p class="po-next-line">🏆 포스트시즌 ' + esc(px.roundName) + ' ' + px.gameNo + '차전 · vs ' + esc(pOpp.name) + ' (시리즈 ' + px.myWins + '-' + px.oppWins + ')</p>'
+        + '<div class="vs-row">'
+        + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
+        + '<div class="vs-mid"><span class="vs-vs">VS</span><span class="vs-venue ' + (px.home ? 'home' : 'away') + '">' + (px.home ? '홈' : '원정') + '</span></div>'
+        + '<div class="vs-side opp"><small>' + esc(pOpp.short) + '</small><b>' + esc(pOpp.name) + '</b><span>전력 ' + fmtAb(pOppPow) + '</span></div>'
+        + '</div>'
+        + '<div class="vs-info"><span>시리즈 <b>' + px.myWins + '-' + px.oppWins + '</b></span><span>전력 차 <b class="' + (pDiff >= 0 ? 'up' : 'down') + '">' + fmtSign(pDiff) + '</b></span><span>예상 승률 <b>' + Math.round(pWp * 100) + '%</b></span></div>'
+        + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="play-round" data-mode="game">다음 경기 진행</button></div>'
+        + '<p class="hint center">' + esc(px.roundName) + ' ' + px.bestOf + '판 ' + px.need + '선 — ' + px.need + '승 시 ' + (px.roundKey === 'final' ? '포스트시즌 우승!' : '결승 진출') + '</p>'
+        + '</section>';
     } else if (nx) {
       var opp = teamByCode(nx.opp);
       var oppPow = teamPowerFor(nx.opp);
@@ -2900,8 +3306,47 @@
       + '<span class="rl-badge">' + (g.win ? '승' : '패') + '</span>'
       + '<span class="rl-opp">' + (g.home ? '홈' : '원정') + ' vs ' + esc(opp ? opp.short : g.opp) + '</span>'
       + '<span class="rl-score">' + g.us + ' : ' + g.them + (g.ot ? ' <small>OT</small>' : '') + '</span>'
-      + '<span class="rl-round">R' + g.round + '</span>'
+      + '<span class="rl-round">' + (g.poLabel ? '🏆 ' + esc(g.poLabel) : 'R' + g.round) + '</span>'
       + '</div>';
+  }
+
+  // v1.2.0.6: 포스트시즌 진행 단계 문구
+  function poStageLabel(po) {
+    var s = poNextSeries(po);
+    if (!s) return '종료';
+    return s.name + ' 진행 중';
+  }
+
+  // v1.2.0.6: 포스트시즌 대진 브래킷 (4강 2경기 + 결승)
+  function poSeriesHTML(po, s) {
+    var mine = save.teamCode;
+    var done = !!s.winner;
+    function row(code, wins, isWinner) {
+      if (!code) return '<div class="po-team tbd"><span class="po-seed">—</span><span class="po-name">4강 승자</span><span class="po-score">-</span></div>';
+      var t = teamByCode(code);
+      var si = po.seeds.indexOf(code);
+      return '<div class="po-team' + (isWinner ? ' win' : '') + (code === mine ? ' mine' : '') + '">'
+        + '<span class="po-seed">' + (si >= 0 ? (si + 1) + '위' : '') + '</span>'
+        + '<span class="po-name">' + esc(t ? t.short : code) + '</span>'
+        + '<span class="po-score">' + wins + '</span></div>';
+    }
+    return '<div class="po-series' + (done ? ' done' : '') + '">'
+      + row(s.high, s.winsH, done && s.winner === s.high)
+      + row(s.low, s.winsL, done && s.winner === s.low)
+      + '</div>';
+  }
+  function poBracketHTML(po) {
+    if (!po) return '';
+    poPopulateFinal(po);
+    var sf = po.rounds[0].series, f = poFinalSeries(po);
+    var h = '<section class="panel po-panel"><div class="sec-head"><h2>🏆 포스트시즌 대진</h2><span class="sec-sub">4강 3판 2선 · 결승 5판 3선</span></div>';
+    h += '<div class="po-bracket">';
+    h += '<div class="po-round"><div class="po-round-name">4강</div>' + poSeriesHTML(po, sf[0]) + poSeriesHTML(po, sf[1]) + '</div>';
+    h += '<div class="po-arrow">→</div>';
+    h += '<div class="po-round"><div class="po-round-name">결승</div>' + poSeriesHTML(po, f) + '</div>';
+    h += '</div>';
+    h += '<p class="hint">상위 시드가 4강 1·3차전 · 결승 1·3·5차전 홈 · 포스트시즌 우승 = 시즌 우승(다음 랭크 승격). 내 팀이 없는 시리즈는 자동으로 진행됩니다.</p></section>';
+    return h;
   }
 
   function rankLadderHTML() {
@@ -2960,11 +3405,12 @@
     for (i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRow = st[i];
     var round = save.league.round;
     var total = seasonTotal();
+    var poNow = poPhase() ? save.league.po : null;
     var h = '';
     h += '<section class="page-head"><div class="page-head-row"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1>'
       + '<button type="button" class="btn btn-ghost btn-sm rank-help-btn" data-act="open-rank-info">🏆 리그 랭크 안내</button></div>'
-      + '<p class="page-sub">시즌 ' + save.seasonNo + ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드 · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
-    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(round / total * 100) + '%"></span></div>';
+      + '<p class="page-sub">시즌 ' + save.seasonNo + (poNow ? ' 🏆 포스트시즌 · <b>' + esc(poStageLabel(poNow)) + '</b>' : ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드') + ' · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
+    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(Math.min(1, round / total) * 100) + '%"></span></div>';
 
     if (save.league.done) {
       var ch = teamByCode(save.league.champion);
@@ -2974,14 +3420,35 @@
       h += '<section class="panel champion-panel' + (mine ? ' mine' : '') + '">'
         + '<div class="champ-trophy">🏆</div>'
         + '<h2 class="champ-title">시즌 ' + save.seasonNo + ' ' + esc(playedRank.name) + ' 우승 — ' + esc(ch ? ch.name : '') + '</h2>'
-        + '<p class="champ-sub">' + (mine ? '🎉 우리 팀이 우승했습니다! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)') + (pr.promoted ? '<br>⬆️ 승격! <b>' + esc(curRankInfo().name) + '</b>로 올라갔습니다.' : '') + '</p>'
+        + '<p class="champ-sub">' + (mine ? '🎉 우리 팀이 우승했습니다! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)') + (pr.po ? '<br>🏆 ' + esc(pr.po.label) : '') + (pr.promoted ? '<br>⬆️ 승격! <b>' + esc(curRankInfo().name) + '</b>로 올라갔습니다.' : '') + '</p>'
         + ((save.res.fiveStarTicket || 0) > 0 && pr.fiveStarTicket ? '<button type="button" class="btn btn-gold btn-lg btn-block mt8" data-act="use-five-star">⭐ 5성 선수 선택 →</button>' : '')
         + '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="season-detail">시상 결과 보기</button>'
         + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div>'
         + '</section>';
     } else {
       var nx = nextFixture();
-      if (nx) {
+      var px = poPhase() ? poNextFixture() : null;
+      if (px) {
+        // v1.2.0.6: 포스트시즌 다음 경기
+        var pL = lineup();
+        var pOpp = teamByCode(px.opp);
+        var pOppPow = teamPowerFor(px.opp);
+        var pDiff = r1(pL.power - pOppPow);
+        var pWp = winProb(pL.power, pOppPow, px.home);
+        h += '<section class="panel next-panel po">'
+          + '<div class="sec-head"><h2>🏆 포스트시즌 ' + esc(px.roundName) + ' ' + px.gameNo + '차전 · vs ' + esc(pOpp.name) + ' (시리즈 ' + px.myWins + '-' + px.oppWins + ')</h2><span class="sec-sub">' + (px.home ? '🏠 홈' : '✈️ 원정') + '</span></div>'
+          + '<div class="vs-row">'
+          + '<div class="vs-side me"><small>' + esc(teamShort(save.teamCode)) + '</small><b>내 팀</b><span>전력 ' + fmtAb(pL.power) + '</span></div>'
+          + '<div class="vs-mid"><span class="vs-vs">VS</span></div>'
+          + '<div class="vs-side opp"><small>' + esc(pOpp.short) + '</small><b>' + esc(pOpp.name) + '</b><span>전력 ' + fmtAb(pOppPow) + '</span></div>'
+          + '</div>'
+          + '<div class="vs-info"><span>시리즈 <b>' + px.myWins + '-' + px.oppWins + '</b></span><span>전력 차 <b class="' + (pDiff >= 0 ? 'up' : 'down') + '">' + fmtSign(pDiff) + '</b></span><span>예상 승률 <b>' + Math.round(pWp * 100) + '%</b></span></div>'
+          + '<div class="setdeck-line">🃏 ' + esc(setDeckText(pL)) + ' <small>· 선발 평균 OVR ' + fmt1(pL.ovrAvg) + ' + 세트덱 ' + pL.set.bonus + ' = 전력 ' + fmtAb(pL.power) + '</small></div>'
+          + '<button type="button" class="btn btn-ghost btn-sm btn-block" data-act="tab" data-tab="lineup">👥 라인업 편성</button>'
+          + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="play-round" data-mode="game">다음 경기 진행</button></div>'
+          + '<p class="hint center">' + esc(px.roundName) + ' ' + px.bestOf + '판 ' + px.need + '선 — ' + px.need + '승 시 ' + (px.roundKey === 'final' ? '포스트시즌 우승!' : '결승 진출') + '</p>'
+          + '</section>';
+      } else if (nx) {
         var L = lineup();
         var opp = teamByCode(nx.opp);
         var oppPow = teamPowerFor(nx.opp);
@@ -3002,6 +3469,9 @@
           + '</section>';
       }
     }
+
+    // v1.2.0.6: 포스트시즌 대진 브래킷 (PO를 치른 시즌이면 종료 후에도 표시)
+    if (save.league.po) h += poBracketHTML(save.league.po);
 
     h += '<section class="panel"><div class="sec-head"><h2>리그 순위</h2><span class="sec-sub">승률 → 승수 → 득실차</span></div>';
     h += '<div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>승</th><th>패</th><th>승률</th><th>득점</th><th>실점</th><th>득실</th></tr></thead><tbody>';
@@ -3205,6 +3675,7 @@
     h += '<h3>🛒 상점 · 🃏 조커 카드 · 💠 홀로그램 큐브</h3><p><b>상점</b> 탭에서 포인트·자금으로 <b>훈련 돌파권 · 한계 돌파 카드 · 훈련 재분배권 · 홀로그램 큐브(💠)</b>와 <b>훈련/강화 카드 2★·3★·4★</b>, <b>조커 카드 ★1~★5</b>를 수량을 골라 구매합니다(구매 확인 → 즉시 지급).<br><b>💠 홀로그램 큐브</b>는 BEST5 영입 재료 — 주간 패스 7일차 ×1, 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2, 상점에서 획득합니다.<br><b>🃏 조커 카드</b> — OVR <b>?</b> · 능력치 없음. <b>어떤 카드든 1장 대체</b>: 국가대표 소집 4★·3★ 자리 · BEST5 영입 3★ 자리(빈 자리 자동 대체), 훈련·강화 재료 자리(<b>「🃏 조커 사용」</b> 토글). ★ 등급과 무관하게 1장 = 아무 카드 1장. <b>경기 출전 · 라인업 등록 불가</b>.</p>';
     h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장 + <b>💠 홀로그램 큐브 1개</b>.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장 + <b>💠 큐브 1개</b>, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장 + <b>💠 큐브 2개</b>).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
+    h += '<h3>🏆 포스트시즌</h3><p><b>아마추어 3리그 ~ 월드챔피언십 1리그</b>는 정규리그가 끝나면 상위 4팀이 <b>포스트시즌</b>을 치릅니다. <b>4강</b>: 1위 vs 4위 · 2위 vs 3위 (<b>3판 2선</b>, 상위 시드가 1·3차전 홈) → <b>결승</b>: 4강 승자끼리 (<b>5판 3선</b>, 상위 시드가 1·3·5차전 홈).<br>홈·리그의 <b>「다음 경기 진행」</b>으로 포스트시즌 경기도 한 경기씩 진행하고, 결과 창에 시리즈 전적(예: 4강 2-1)이 표시됩니다. 내 팀이 없는 시리즈(다른 쪽 4강 · 내 팀 탈락 후 남은 대진)는 자동으로 진행됩니다.<br><b>포스트시즌 우승 = 시즌 우승</b> → 다음 랭크 승격 + 우승 보상. 포스트시즌에서 탈락(4강 탈락 · 결승 탈락)하거나 진출하지 못하면 승격은 없고(같은 랭크 유지), 보상은 <b>정규리그 최종 순위</b> 기준(2~4위 / 5위 이하)입니다. <b>루키 3~1리그</b>는 포스트시즌 없이 정규리그 1위가 우승·승격이며, ⭐ 5성 선수 선택권은 <b>루키 3리그 우승</b>에만 지급됩니다.</p>';
     h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭 머리의 <b>🏆 리그 랭크 안내</b>(또는 도움말의 <b>🏆 리그 랭크</b> 탭)에서 현재·다음 랭크 난이도를 확인하세요.</p>';
     h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 · 라운드당 5경기 · 팀당 라운드 수만큼 경기. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀).<br>시즌 종료 보상 — <b>랭크가 높을수록 커집니다</b>: 루키 3리그 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2 · 훈련/강화 카드(2★5·3★1) / 월드챔피언십 1리그 우승 ₩1억 750만 · P 43,000 · 돌파권 4 · 한계카드 6 · 재분배권 4 · 훈련/강화 카드(2★28·3★8·4★3). 2~4위·5위 이하도 랭크에 따라 같은 비율로 커집니다.<br><b>루키 3리그 우승 시 ⭐ 5성 선수 선택권 ×1</b> — 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 라이브 ★5로 영입(홈·이벤트 탭에서 사용).</p>';
     h += '</div>';
@@ -3344,7 +3815,7 @@
     }
     h += '</div>';
     h += '<div class="btn-row">' + (data.finished
-      ? '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="modal-close">정규시즌 종료 — 시상식 보기 →</button>'
+      ? '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="modal-close">' + (data.poStart ? '🏆 포스트시즌 시작 — 4강 대진 보기 →' : '정규시즌 종료 — 시상식 보기 →') + '</button>'
       : '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="modal-close">확인</button>') + '</div>';
     return sheetWrap(data.mode === 'game' ? '라운드 ' + data.round + ' 경기 결과' : '라운드 ' + data.round + ' 결과', h);
   }
@@ -3353,6 +3824,64 @@
     var parts = [];
     for (var s = 1; s <= 5; s++) if (arr[s]) parts.push('★' + s + '×' + arr[s]);
     return parts.join(' ');
+  }
+
+  // v1.2.0.6: 포스트시즌 경기 결과 모달 (시리즈 전적 · 자동 진행된 다른 시리즈 포함)
+  function poResultHTML(data) {
+    var my = data.my, i;
+    var myTeam = teamByCode(save.teamCode);
+    var opp = teamByCode(my.oppCode);
+    var h = '';
+    h += '<div class="rr-hero ' + (my.win ? 'win' : 'lose') + '">';
+    h += '<div class="rr-tags"><span class="rr-badge">' + (my.win ? 'WIN' : 'LOSE') + '</span>' + (my.ot ? '<span class="ot-tag">OT' + (my.ot > 1 ? my.ot : '') + '</span>' : '') + '<span class="po-tag">' + esc(data.roundName) + ' ' + data.gameNo + '차전</span></div>';
+    h += '<div class="rr-score"><span class="rr-team me">' + esc(myTeam.short) + '</span><b class="' + (my.win ? 'w' : '') + '">' + my.us + '</b><span class="rr-col">:</span><b class="' + (!my.win ? 'w' : '') + '">' + my.them + '</b><span class="rr-team opp">' + esc(opp.short) + '</span></div>';
+    h += '<p class="rr-sub">' + (my.home ? '🏠 홈' : '✈️ 원정') + ' · 컨디션 ' + my.condText + ' · 내 전력 ' + fmtAb(my.myPower) + ' vs 상대 ' + fmtAb(my.oppPower) + '</p>';
+    h += '<p class="rr-sub2">🃏 ' + esc(setDeckText({ set: my.set })) + ' <span class="rr-avg">· 선발 평균 OVR ' + fmt1(my.ovrAvg) + ' + 세트덱 ' + (my.set ? my.set.totalBonus : 0) + ' = 전력 ' + fmtAb(my.myPower) + '</span></p>';
+    h += '</div>';
+    var sWon = data.seriesWinner === save.teamCode;
+    h += '<div class="po-tally' + (data.seriesDone ? (sWon ? ' win' : ' lose') : '') + '">'
+      + '<span class="po-tally-name">' + esc(data.roundName) + ' 시리즈 전적</span>'
+      + '<b>' + esc(myTeam.short) + ' ' + data.myWins + ' : ' + data.oppWins + ' ' + esc(opp.short) + '</b>'
+      + '<small>' + (data.seriesDone ? (sWon ? '🎉 ' + esc(data.roundName) + ' 승리! ' : '❌ ' + esc(data.roundName) + ' 탈락 ') + '(' + data.bestOf + '판 ' + data.need + '선)' : data.bestOf + '판 ' + data.need + '선 · ' + data.need + '승 필요') + '</small></div>';
+
+    h += '<h3 class="tp-sec">우리 팀 박스스코어 <small>선발 5인</small></h3>';
+    h += '<div class="table-wrap"><table class="box-table"><thead><tr><th class="tl">선수</th><th>OVR</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
+    for (i = 0; i < my.box.length; i++) {
+      var b = my.box[i];
+      h += '<tr><td class="tl">' + esc(b.name) + ' <small class="pos-mini pos-' + b.pos + '">' + b.pos + '</small></td><td>' + b.ovr + '</td><td><b>' + b.pts + '</b></td><td>' + b.reb + '</td><td>' + b.ast + '</td></tr>';
+    }
+    h += '</tbody></table></div>';
+
+    if (data.reward) {
+      var r = data.reward;
+      h += '<h3 class="tp-sec">경기 보상</h3><div class="reward-grid">';
+      h += '<span class="reward-chip"><i>P</i>+' + fmtInt(r.pt) + '</span>';
+      h += '<span class="reward-chip"><i>₩</i>+' + fmtCash(r.cash) + '</span>';
+      h += '<span class="reward-chip"><i>🎴</i>훈련 ' + cardPackText(r.tc) + '</span>';
+      h += '<span class="reward-chip"><i>⚒</i>강화 ' + cardPackText(r.hc) + '</span>';
+      for (i = 0; i < r.rare.length; i++) h += '<span class="reward-chip rare"><i>✨</i>' + RARE_NAME[r.rare[i]] + ' ×1</span>';
+      h += '</div>';
+    }
+
+    if (data.auto && data.auto.length) {
+      h += '<h3 class="tp-sec">다른 포스트시즌 시리즈 <small>자동 진행</small></h3><div class="po-auto-list">';
+      for (i = 0; i < data.auto.length; i++) {
+        var a = data.auto[i];
+        h += '<div class="po-auto-row"><span class="po-auto-r">' + esc(a.name) + '</span>'
+          + '<span class="po-auto-t' + (a.winner === a.high ? ' w' : '') + '">' + esc(teamShort(a.high)) + '</span>'
+          + '<b>' + a.winsH + ' : ' + a.winsL + '</b>'
+          + '<span class="po-auto-t' + (a.winner === a.low ? ' w' : '') + '">' + esc(teamShort(a.low)) + '</span>'
+          + '<span class="po-auto-w">' + esc(teamShort(a.winner)) + ' 승</span></div>';
+      }
+      h += '</div>';
+    }
+    if (data.finished) {
+      h += '<div class="notice po-fin' + (data.champion === save.teamCode ? ' ok' : '') + '">' + (data.champion === save.teamCode ? '🎉 <b>포스트시즌 우승!</b> ' : '') + esc(data.resultLabel || '') + '</div>';
+    }
+    h += '<div class="btn-row">' + (data.finished
+      ? '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="modal-close">시상식 보기 →</button>'
+      : '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="modal-close">확인</button>') + '</div>';
+    return sheetWrap('🏆 포스트시즌 ' + esc(data.roundName) + ' ' + data.gameNo + '차전 결과', h);
   }
 
   function seasonEndHTML() {
@@ -3367,9 +3896,10 @@
     var h = '';
     h += '<div class="season-hero' + (mine ? ' mine' : '') + '">'
       + '<div class="season-trophy">🏆</div>'
-      + '<h2 class="season-title">시즌 ' + save.seasonNo + ' · ' + esc(playedRank.name) + ' 정규리그 우승</h2>'
+      + '<h2 class="season-title">시즌 ' + save.seasonNo + ' · ' + esc(playedRank.name) + (prize.po ? ' 포스트시즌 우승' : ' 정규리그 우승') + '</h2>'
       + '<div class="season-champ">' + esc(champ.name) + '</div>'
       + '<p class="season-sub">' + (mine ? '🎉 우리 팀 우승! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 · ' + myRow.w + '승 ' + myRow.l + '패 (승률 ' + pctStr(myRow.pct) + ')') + '</p>'
+      + (prize.po ? '<div class="po-result-box ' + (prize.po.stage === 'champion' ? 'win' : 'lose') + '"><span>🏆 포스트시즌 결과</span><b>' + esc(prize.po.label) + '</b></div>' : '')
       + '</div>';
     // 랭크 승격 / 유지
     if (mine && prize.promoted) h += '<div class="promo-box up">⬆️ <b>승격!</b> ' + esc(playedRank.name) + ' → <b>' + esc(afterRank.name) + '</b> — 다음 시즌은 ' + afterRank.games + '라운드!</div>';
@@ -3861,6 +4391,7 @@
     else if (m.kind === 'confirm') { inner = confirmHTML(m.opts || {}); cls += ' sheet-narrow'; }
     else if (m.kind === 'stage') { var st = stageModalHTML(m.stage); inner = st.html; if (st.wide) cls += ' sheet-wide'; }
     else if (m.kind === 'roundResult') { inner = roundResultHTML(m.data); }
+    else if (m.kind === 'poResult') { inner = poResultHTML(m.data); }
     else if (m.kind === 'seasonEnd') { inner = seasonEndHTML(); }
     else if (m.kind === 'pickDone') { inner = pickDoneHTML(m.uid); cls += ' sheet-narrow'; }
     else if (m.kind === 'posPick') { inner = posPickHTML(); }
@@ -4957,7 +5488,15 @@
       if (!save.event.foreignPick) openStage('foreign');
       else if (!save.event.domesticPick) openStage('domestic');
       // v1.1.0: 진행 라운드가 새 랭크 경기수 이상이면(예: v1.0.1 72라운드 저장) 시즌 종료 처리
-      else if (!save.league.done && save.league.round >= seasonTotal()) finishSeasonIfNeeded();
+      // v1.2.0.6: 아마추어 3리그 이상은 정규리그 종료 후 포스트시즌 4강 편성 (이미 끝난 저장이면 그대로)
+      else if (!save.league.done && save.league.round >= seasonTotal()) {
+        var hadPo = !!save.league.po;
+        finishSeasonIfNeeded();
+        if (!save.league.done && save.league.po && !hadPo) {
+          render();
+          toast('🏆 정규리그 종료 — 포스트시즌 4강 대진이 편성되었습니다.', 'ok');
+        }
+      }
     }
   }
 
@@ -5041,6 +5580,20 @@
       simulateGame: simulateGame,
       buildSchedule: buildSchedule,
       scheduleFor: scheduleFor,
+      // v1.2.0.6: 포스트시즌
+      poEligible: poEligible,
+      poPhase: poPhase,
+      poCreate: poCreate,
+      poRepair: poRepair,
+      poNextSeries: poNextSeries,
+      poNextFixture: poNextFixture,
+      poMyAlive: poMyAlive,
+      poResultOf: poResultOf,
+      poAutoComplete: poAutoComplete,
+      poBracketHTML: poBracketHTML,
+      doPlayPo: doPlayPo,
+      finishPostseason: finishPostseason,
+      nextFixture: nextFixture,
       actTrainInsert: actTrainInsert,
       actTrainLevelUp: actTrainLevelUp,
       actTrainBreak: actTrainBreak,
