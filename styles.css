@@ -1385,3 +1385,48 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
   .ny-fw, .ny-star, .ny-zero, .nyb-sky i, .attend-cell.today .ac-ico { animation: none !important; }
   .ny-fw { opacity: .5; }
 }
+
+/* ---------- v1.2.2: 리그 서브 탭 · 기록 · 일정 ---------- */
+.lg-tabs { display: flex; gap: 5px; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); border-radius: 14px; padding: 4px; margin-bottom: 12px; }
+.lg-tab { flex: 1 1 0; min-width: 0; border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 800; letter-spacing: -0.02em; padding: 6px 2px 7px; border-radius: 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; white-space: nowrap; }
+.lg-tab .lgi { font-size: 15px; line-height: 1.1; filter: grayscale(.45) opacity(.85); }
+.lg-tab.on { background: linear-gradient(180deg, #ffc35a, #f08a1c); color: #211203; }
+.lg-tab.on .lgi { filter: none; }
+.stat-table td.pname { font-weight: 700; white-space: nowrap; }
+.stat-table .poschip { margin-right: 4px; }
+.hl-list { display: flex; flex-direction: column; gap: 6px; }
+.hl-row { display: flex; align-items: flex-start; gap: 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; }
+.hl-row .hl-ico { font-size: 16px; flex-shrink: 0; }
+.hl-row small { color: var(--muted); font-size: 11px; }
+.sched-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.sched-tools .chiprow { flex: 1 0 auto; }
+.sched-legend { font-size: 10.5px; color: var(--dim); white-space: nowrap; }
+.sched-rounds { display: flex; flex-direction: column; gap: 8px; }
+.sched-round { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px; background: var(--panel2); }
+.sched-round.next { border-color: rgba(255, 184, 61, .6); background: rgba(255, 184, 61, .07); box-shadow: 0 0 0 1px rgba(255, 184, 61, .2); }
+.sched-round .sr-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.sr-title { font-size: 12px; font-weight: 800; }
+.sr-state { font-size: 10px; font-weight: 800; color: var(--dim); border-radius: 999px; padding: 2px 7px; border: 1px solid var(--line); }
+.sr-state.ok { color: #9bf0c2; border-color: rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .1); }
+.sr-state.now { color: #221302; background: linear-gradient(180deg, #ffc35a, #f08a1c); border-color: transparent; }
+.og-row.sched .og-team { color: var(--muted); font-weight: 700; }
+.og-score.sched { font-size: 10.5px; font-weight: 800; color: var(--dim); letter-spacing: 0.02em; }
+.og-row.next { border-color: rgba(255, 184, 61, .6); box-shadow: 0 0 0 1px rgba(255, 184, 61, .25); }
+.sched-mine-list { display: flex; flex-direction: column; gap: 4px; }
+.sched-mrow { display: flex; align-items: center; gap: 7px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 6px 9px; font-size: 12px; }
+.sched-mrow.next { border-color: rgba(255, 184, 61, .6); background: rgba(255, 184, 61, .08); }
+.smr-round { font-size: 10px; font-weight: 800; color: var(--dim); min-width: 26px; }
+.smr-res { font-size: 10px; font-weight: 900; border-radius: 6px; padding: 2px 5px; min-width: 28px; text-align: center; background: var(--panel3); color: var(--muted); }
+.sched-mrow.w .smr-res { background: rgba(61, 220, 132, .2); color: #7cf0b0; }
+.sched-mrow.l .smr-res { background: rgba(255, 93, 108, .2); color: #ff9aa6; }
+.smr-res.pend { color: var(--dim); }
+.smr-opp { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.smr-score { font-weight: 900; white-space: nowrap; }
+.smr-score small { color: var(--gold); }
+.smr-score.dim { color: var(--dim); font-weight: 700; }
+.po-sched-series { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px; background: var(--panel2); margin-top: 8px; }
+.po-sched-series.done { opacity: .86; }
+.pss-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; font-size: 12px; }
+.pss-name { font-size: 10px; font-weight: 800; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; }
+.pss-teams { flex: 1; font-weight: 800; }
+.pss-win { font-size: 10px; font-weight: 800; color: #9bf0c2; }

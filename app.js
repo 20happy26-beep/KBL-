@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.2.1
+   KBL 경영 — v1.2.2
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.1';
+  var VERSION = 'v1.2.2';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -102,6 +102,17 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.2', date: '2026-12-28', title: '리그 화면 서브 탭 분리 — 팀순위 · 기록 · 일정 · 경기 진행',
+      items: [
+        '⚔️ <b>리그 화면 서브 탭 4개</b> — 하단 <b>리그</b> 탭을 누르면 화면 위에 <b>💠 팀순위 · 📊 기록 · 📅 일정 · 🏟 경기 진행</b> 서브 탭 바가 나옵니다. 기본은 <b>팀순위</b>이고, 고른 서브 탭은 세션 동안 유지됩니다.',
+        '💠 <b>팀순위</b> — 기존 리그 순위표(경기 · 승 · 패 · 승률 · 득점 · 실점 · 득실)와 <b>🏆 포스트시즌 대진 브래킷</b>(있을 때)을 모았습니다. 시즌이 끝났으면 시상 결과 · 새 시즌 시작 버튼도 있습니다.',
+        '📊 <b>기록</b> (새 화면) — ① 팀별 <b>경기당 평균 득점 · 실점 · 득실</b> ② 이번 시즌 내 팀 경기 박스스코어를 누적한 <b>내 팀 선수 기록</b>(출전 경기 · 누적·경기당 평균 득점 · 리바운드 · 어시스트) ③ <b>한 경기 최다 득점</b> 하이라이트(팀 · 선수). 스틸 · 블록은 박스스코어에 없어 기록하지 않습니다.',
+        '📅 <b>일정</b> — 전체 라운드 일정/결과(라운드별 5경기 · 점수 · 승자 · OT)를 한 화면에. <b>다음 라운드</b>를 강조하고 <b>「🏀 내 팀 경기만」</b> 토글로 내 팀 경기만 볼 수 있습니다. <b>🏆 포스트시즌 일정</b>(시리즈별 경기 · 결과 · 예정)도 함께 표시합니다.',
+        '🏟 <b>경기 진행</b> — 기존 리그 화면의 다음 경기 패널(정규리그 · 포스트시즌)과 <b>[다음 경기 진행] / [라운드 진행 (5경기)]</b> 버튼, <b>최근 경기</b> 결과 목록. 시즌 종료 시 우승 패널과 <b>[새 시즌 시작]</b>도 여기에 있습니다. 홈의 다음 경기 패널 · 버튼은 그대로입니다.',
+        '💾 <b>저장</b> — <code>save.league.myStats</code>(시즌 선수 누적 기록) 추가. 시즌이 바뀌면 초기화되고, v1.2.2 이전에 치른 경기는 최근 8경기만 저장되어 있어 누적에 포함되지 않습니다(다음 경기부터 쌓입니다).'
+      ]
+    },
     {
       version: 'v1.2.1', date: '2026-12-28', title: '벤치 7인 로테이션 · 새해맞이 이벤트 · 출석체크 · 서브 화면 분리',
       items: [
@@ -1117,7 +1128,7 @@
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
       pass: { weekly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' }, monthly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' } },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
-      league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], done: false, champion: null, prize: null, po: null },
+      league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], myStats: [], done: false, champion: null, prize: null, po: null },
       career: { matches: 0, wins: 0, seasons: 0, scouts: 0 }
     };
   }
@@ -1218,6 +1229,24 @@
     o.league.round = clamp(Number(o.league.round) || 0, 0, TOTAL_ROUNDS);
     if (!(o.league.total >= 1) || RANK_GAMES.indexOf(Number(o.league.total)) < 0) o.league.total = rankGamesFor(o.rank);
     if (!(o.league.myLog instanceof Array)) o.league.myLog = [];
+    // v1.2.2: 시즌 선수 누적 기록 save.league.myStats — 없는 저장은 빈 목록, 깨진 항목은 버린다
+    if (!(o.league.myStats instanceof Array)) o.league.myStats = [];
+    var cleanStats = [];
+    for (var si = 0; si < o.league.myStats.length; si++) {
+      var se = o.league.myStats[si];
+      if (!se || typeof se !== 'object' || typeof se.uid !== 'string' || !se.uid) continue;
+      se.name = typeof se.name === 'string' ? se.name : '';
+      se.pos = (se.pos === 'G' || se.pos === 'F' || se.pos === 'C') ? se.pos : '';
+      se.gp = Math.max(0, Math.floor(Number(se.gp) || 0));
+      se.pts = Math.max(0, Number(se.pts) || 0);
+      se.reb = Math.max(0, Number(se.reb) || 0);
+      se.ast = Math.max(0, Number(se.ast) || 0);
+      se.mins = Math.max(0, Number(se.mins) || 0);
+      se.hiPts = Math.max(0, Number(se.hiPts) || 0);
+      se.hiPtsGame = typeof se.hiPtsGame === 'string' ? se.hiPtsGame : '';
+      cleanStats.push(se);
+    }
+    o.league.myStats = cleanStats;
     o.league.done = !!o.league.done;
     if (o.league.champion === undefined) o.league.champion = null;
     if (o.league.prize === undefined) o.league.prize = null;
@@ -2470,6 +2499,24 @@
     return { pt: R.pt, cash: R.cash, tc: tc, hc: hc, rare: rare };
   }
 
+  // v1.2.2: 시즌 내 팀 선수 누적 기록 — 경기 박스스코어(득점·리바운드·어시스트·출전 시간)를 선수 uid별로 합산
+  function accumulateMyStats(box, gameLabel) {
+    if (!save || !save.league || !(box instanceof Array)) return;
+    if (!(save.league.myStats instanceof Array)) save.league.myStats = [];
+    var arr = save.league.myStats, map = {}, i;
+    for (i = 0; i < arr.length; i++) if (arr[i] && arr[i].uid) map[arr[i].uid] = arr[i];
+    for (i = 0; i < box.length; i++) {
+      var b = box[i];
+      if (!b || typeof b.uid !== 'string' || !b.uid) continue;
+      var e = map[b.uid];
+      if (!e) { e = { uid: b.uid, name: b.name || '', pos: b.pos || '', gp: 0, pts: 0, reb: 0, ast: 0, mins: 0, hiPts: 0, hiPtsGame: '' }; arr.push(e); map[b.uid] = e; }
+      var p = Number(b.pts) || 0, rb = Number(b.reb) || 0, as = Number(b.ast) || 0, mn = Number(b.mins) || 0;
+      e.name = b.name || e.name; e.pos = b.pos || e.pos;
+      e.gp += 1; e.pts = r1(e.pts + p); e.reb = r1(e.reb + rb); e.ast = r1(e.ast + as); e.mins = r1(e.mins + mn);
+      if (p > (e.hiPts || 0)) { e.hiPts = p; e.hiPtsGame = gameLabel; }
+    }
+  }
+
   function doPlayRound(mode) {
     if (!save) return;
     if (save.league.done) { toast('시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return; }
@@ -2511,6 +2558,7 @@
       var condText = Math.abs(condDelta) < 2 ? '보통' : (condDelta > 0 ? '좋음' : '나쁨');
       var oppCode = home ? mg.a : mg.h;
       var oppPow = teamPowerFor(oppCode);
+      accumulateMyStats(box, '라운드 ' + (r + 1) + ' vs ' + teamShort(oppCode));
       save.league.myLog.push({
         seasonNo: save.seasonNo, round: r + 1, home: home, opp: oppCode, us: us, them: them, win: win, ot: mr.ot,
         cond: condText, box: box, myPower: L.power, oppPower: oppPow
@@ -2534,7 +2582,7 @@
     ui.modal = { kind: 'roundResult', data: data };
     renderModal();
     if (data.finished) {
-      if (data.poStart) ui.afterClose = function () { ui.tab = 'league'; render(); toast('🏆 정규리그 종료 — 포스트시즌 4강 대진이 편성되었습니다.', 'ok'); };
+      if (data.poStart) ui.afterClose = function () { ui.tab = 'league'; ui.leagueTab = 'play'; ui.page = null; render(); toast('🏆 정규리그 종료 — 포스트시즌 4강 대진이 편성되었습니다.', 'ok'); };
       else ui.afterClose = function () { finishSeasonIfNeeded(); };
     }
   }
@@ -2679,6 +2727,7 @@
     var myWins = iAmHigh ? mySeries.winsH : mySeries.winsL;
     var oppWins = iAmHigh ? mySeries.winsL : mySeries.winsH;
     var label = mySeries.name + ' ' + myGame.n + '차전';
+    accumulateMyStats(box, label + ' vs ' + teamShort(oppCode));
     save.league.myLog.push({
       seasonNo: save.seasonNo, round: myGame.n, poLabel: label, home: home, opp: oppCode, us: us, them: them, win: win, ot: myGame.ot,
       cond: condText, box: box, myPower: L.power, oppPower: oppPow
@@ -2706,11 +2755,12 @@
     if (!save) return;
     if (!save.league.done) { toast('정규시즌이 아직 끝나지 않았습니다.', 'warn'); return; }
     save.seasonNo += 1;
-    save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], done: false, champion: null, prize: null, po: null };
+    save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], myStats: [], done: false, champion: null, prize: null, po: null };
     saveGame();
     ui.modal = null; ui.confirmBack = null; ui.afterClose = null;
     ui.page = null;
     ui.tab = 'league';
+    ui.leagueTab = 'standings';
     renderModal();
     render();
     toast('시즌 ' + save.seasonNo + ' 개막! ' + curRankInfo().name + ' 새 정규리그(' + seasonTotal() + '라운드)가 편성되었습니다.', 'ok');
@@ -2721,6 +2771,7 @@
      --------------------------------------------------------------- */
   var ui = {
     tab: 'home', page: null, posFilter: 'ALL', typeFilter: 'ALL', sortBy: 'ovr', rosterLimit: 48,
+    leagueTab: 'standings', leagueMineOnly: false,
     onboardName: '', onboardTeam: null, loadNotice: null, helpTab: 'guide',
     modal: null, confirmBack: null, afterClose: null,
     trainSel: [0, 0, 0, 0, 0, 0], enhSel: { cards: [0, 0, 0, 0, 0, 0], dups: [], joker: false }, lbSel: { lc: 0, dups: [] },
@@ -3834,19 +3885,258 @@
     return h;
   }
 
-  function leagueHTML() {
-    var st = computeStandings();
-    var myRow = st[0], i;
-    for (i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRow = st[i];
-    var round = save.league.round;
-    var total = seasonTotal();
-    var poNow = poPhase() ? save.league.po : null;
-    var h = '';
-    h += '<section class="page-head"><div class="page-head-row"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1>'
-      + '<button type="button" class="btn btn-ghost btn-sm rank-help-btn" data-act="open-rank-info">🏆 리그 랭크 안내</button></div>'
-      + '<p class="page-sub">시즌 ' + save.seasonNo + (poNow ? ' 🏆 포스트시즌 · <b>' + esc(poStageLabel(poNow)) + '</b>' : ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드') + ' · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
-    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(Math.min(1, round / total) * 100) + '%"></span></div>';
+  // v1.2.2: 리그 화면 서브 탭 — 💠 팀순위 / 📊 기록 / 📅 일정 / 🏟 경기 진행
+  var LEAGUE_TABS = [
+    { key: 'standings', ico: '💠', name: '팀순위' },
+    { key: 'stats', ico: '📊', name: '기록' },
+    { key: 'schedule', ico: '📅', name: '일정' },
+    { key: 'play', ico: '🏟', name: '경기 진행' }
+  ];
+  function leagueTabKey() {
+    var k = ui.leagueTab;
+    for (var i = 0; i < LEAGUE_TABS.length; i++) if (LEAGUE_TABS[i].key === k) return k;
+    return 'standings';
+  }
+  function leagueTabsHTML() {
+    var cur = leagueTabKey();
+    var h = '<div class="lg-tabs" role="tablist" aria-label="리그 화면 탭">';
+    for (var i = 0; i < LEAGUE_TABS.length; i++) {
+      var t = LEAGUE_TABS[i];
+      h += '<button type="button" role="tab" class="lg-tab' + (t.key === cur ? ' on' : '') + '" data-act="league-tab" data-tab="' + t.key + '" aria-selected="' + (t.key === cur ? 'true' : 'false') + '">'
+        + '<span class="lgi" aria-hidden="true">' + t.ico + '</span><span>' + t.name + '</span></button>';
+    }
+    h += '</div>';
+    return h;
+  }
 
+  // 💠 팀순위 탭 — 순위표 + 포스트시즌 대진 브래킷
+  function leagueStandingsTabHTML(st, myRow) {
+    var i;
+    var h = '';
+    h += '<section class="panel"><div class="sec-head"><h2>리그 순위</h2><span class="sec-sub">승률 → 승수 → 득실차</span></div>';
+    h += '<div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>승</th><th>패</th><th>승률</th><th>득점</th><th>실점</th><th>득실</th></tr></thead><tbody>';
+    for (i = 0; i < st.length; i++) h += standingRowHTML(st[i]);
+    h += '</tbody></table></div><p class="hint">득점·실점은 경기당 평균입니다. 승률 → 승수 → 득실차 순으로 순위를 정합니다.</p></section>';
+    if (save.league.po) h += poBracketHTML(save.league.po);
+    if (save.league.done) {
+      h += '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="season-detail">🏆 시상 결과 보기</button>'
+        + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div>';
+    }
+    return h;
+  }
+
+  // 📊 기록 탭 — 팀 기록 · 내 팀 선수 기록(myStats) · 하이라이트
+  function leagueStatsTabHTML(st) {
+    var i, h = '';
+    // --- 팀 기록: 경기당 평균 득점·실점·득실 (경기당 득실 내림차순)
+    var rows = st.slice();
+    rows.sort(function (a, b) {
+      var ad = a.gp ? (a.pf - a.pa) / a.gp : -999, bd = b.gp ? (b.pf - b.pa) / b.gp : -999;
+      if (bd !== ad) return bd - ad;
+      if (b.pfAvg !== a.pfAvg) return b.pfAvg - a.pfAvg;
+      return a.rank - b.rank;
+    });
+    h += '<section class="panel"><div class="sec-head"><h2>팀 기록</h2><span class="sec-sub">경기당 평균 · 득실 내림차순</span></div>';
+    h += '<div class="table-wrap"><table class="standings stat-table"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>득점</th><th>실점</th><th>득실</th></tr></thead><tbody>';
+    for (i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var t = teamByCode(r.code);
+      var pdg = r.gp ? (r.pf - r.pa) / r.gp : null;
+      h += '<tr class="' + (r.code === save.teamCode ? 'my-row' : '') + '">'
+        + '<td class="rk">' + (i + 1) + '</td>'
+        + '<td class="tl team-cell"><i class="tdot" style="background:' + esc(t ? t.color : '#888') + '"></i>' + esc(r.short) + '</td>'
+        + '<td>' + r.gp + '</td>'
+        + '<td>' + (r.gp ? fmt1(r.pfAvg) : '-') + '</td>'
+        + '<td>' + (r.gp ? fmt1(r.paAvg) : '-') + '</td>'
+        + '<td class="' + (pdg > 0 ? 'up' : (pdg < 0 ? 'down' : '')) + '">' + (pdg === null ? '-' : fmtSign(pdg)) + '</td>'
+        + '</tr>';
+    }
+    h += '</tbody></table></div><p class="hint">득점 = 경기당 평균 득점 · 실점 = 경기당 평균 실점 · 득실 = 경기당 득실차(득점 − 실점).</p></section>';
+
+    // --- 내 팀 선수 기록: 이번 시즌 내 팀 경기 박스스코어 누적 (save.league.myStats)
+    var stats = (save.league.myStats instanceof Array) ? save.league.myStats : [];
+    var played = stats.slice();
+    played.sort(function (a, b) {
+      var aa = a.gp ? a.pts / a.gp : 0, bb = b.gp ? b.pts / b.gp : 0;
+      if (bb !== aa) return bb - aa;
+      return (b.pts || 0) - (a.pts || 0);
+    });
+    var gpSum = 0;
+    for (i = 0; i < played.length; i++) if (played[i].gp > (gpSum || 0)) gpSum = played[i].gp;
+    h += '<section class="panel"><div class="sec-head"><h2>내 팀 선수 기록</h2><span class="sec-sub">이번 시즌 누적 · ' + played.length + '명</span></div>';
+    if (!played.length) {
+      h += '<div class="notice">아직 기록된 내 팀 경기가 없습니다. <b>🏟 경기 진행</b> 탭에서 경기를 치르면 그 경기 박스스코어부터 선수별 기록이 쌓입니다.</div>';
+    } else {
+      h += '<div class="table-wrap"><table class="standings stat-table"><thead><tr>'
+        + '<th rowspan="2" class="tl">선수</th><th rowspan="2">경기</th><th colspan="3">누적</th><th colspan="3">경기당 평균</th></tr>'
+        + '<tr><th>득점</th><th>리바</th><th>어시</th><th>득점</th><th>리바</th><th>어시</th></tr></thead><tbody>';
+      for (i = 0; i < played.length; i++) {
+        var e = played[i], gp = e.gp || 0;
+        h += '<tr>'
+          + '<td class="tl pname">' + (e.pos ? '<span class="poschip pos-' + e.pos + '">' + e.pos + '</span>' : '') + esc(e.name) + '</td>'
+          + '<td>' + gp + '</td>'
+          + '<td><b>' + fmtAb(e.pts) + '</b></td><td>' + fmtAb(e.reb) + '</td><td>' + fmtAb(e.ast) + '</td>'
+          + '<td><b>' + (gp ? fmt1(e.pts / gp) : '-') + '</b></td><td>' + (gp ? fmt1(e.reb / gp) : '-') + '</td><td>' + (gp ? fmt1(e.ast / gp) : '-') + '</td>'
+          + '</tr>';
+      }
+      h += '</tbody></table></div>';
+      h += '<p class="hint">이번 시즌 내 팀 경기 박스스코어 합계(득점 · 리바운드 · 어시스트)와 경기당 평균 · 출전 경기 수입니다. 스틸 · 블록은 박스스코어에 기록되지 않아 표시하지 않습니다. 새 시즌이 시작되면 초기화됩니다.</p>';
+    }
+    h += '</section>';
+
+    // --- 하이라이트: 팀 한 경기 최다 득점(정규리그 results) · 선수 한 경기 최다 득점(myStats)
+    var teamHi = null, res = save.league.results || [];
+    for (var rr = 0; rr < res.length; rr++) {
+      for (var gg = 0; gg < res[rr].length; gg++) {
+        var x = res[rr][gg];
+        if (x.h !== save.teamCode && x.a !== save.teamCode) continue;
+        var homeG = x.h === save.teamCode;
+        var usG = homeG ? x.hs : x.as, themG = homeG ? x.as : x.hs, oppG = homeG ? x.a : x.h;
+        if (!teamHi || usG > teamHi.pts) teamHi = { pts: usG, them: themG, opp: oppG, round: rr + 1, home: homeG };
+      }
+    }
+    var hiP = null;
+    for (i = 0; i < stats.length; i++) if ((stats[i].hiPts || 0) > (hiP ? hiP.hiPts : 0)) hiP = stats[i];
+    if (teamHi || (hiP && hiP.hiPts > 0)) {
+      h += '<section class="panel"><div class="sec-head"><h2>🔥 하이라이트</h2><span class="sec-sub">이번 시즌 최다 득점</span></div><div class="hl-list">';
+      if (teamHi) {
+        h += '<div class="hl-row"><span class="hl-ico">💥</span><span>팀 한 경기 최다 득점 <b>' + teamHi.pts + '점</b> <small>· 라운드 ' + teamHi.round + ' · ' + (teamHi.home ? '홈' : '원정') + ' vs ' + esc(teamShort(teamHi.opp)) + ' (' + teamHi.pts + '-' + teamHi.them + ')</small></span></div>';
+      }
+      if (hiP && hiP.hiPts > 0) {
+        h += '<div class="hl-row"><span class="hl-ico">⭐</span><span>선수 한 경기 최다 득점 <b>' + esc(hiP.name) + ' ' + fmtAb(hiP.hiPts) + '점</b> <small>· ' + esc(hiP.hiPtsGame || '') + '</small></span></div>';
+      }
+      h += '</div></section>';
+    }
+    return h;
+  }
+
+  // 📅 일정 탭 — 포스트시즌 일정(있을 때) + 정규리그 전체 라운드 일정/결과
+  function poSchedGameRowHTML(se, g, mineCode, nx) {
+    var gm = se.games[g - 1];
+    if (gm) {
+      var hw = gm.hs > gm.as;
+      var isMineG = (gm.h === mineCode || gm.a === mineCode);
+      return '<div class="og-row' + (isMineG ? ' mine' : '') + '">'
+        + '<span class="og-team' + (hw ? ' w' : '') + '">' + esc(teamShort(gm.h)) + '</span>'
+        + '<span class="og-score"><b class="' + (hw ? 'w' : '') + '">' + gm.hs + '</b> : <b class="' + (!hw ? 'w' : '') + '">' + gm.as + '</b>' + (gm.ot ? ' <small>OT</small>' : '') + '</span>'
+        + '<span class="og-team r' + (!hw ? ' w' : '') + '">' + esc(teamShort(gm.a)) + '</span>'
+        + '</div>';
+    }
+    var homeHigh = (g % 2 === 1);
+    var hc = homeHigh ? se.high : se.low, ac = homeHigh ? se.low : se.high;
+    var isMineN = (hc === mineCode || ac === mineCode);
+    var isNext = !!(nx && nx.series === se && nx.gameNo === g);
+    return '<div class="og-row sched' + (isMineN ? ' mine' : '') + (isNext ? ' next' : '') + '">'
+      + '<span class="og-team">' + esc(teamShort(hc)) + '</span>'
+      + '<span class="og-score sched">' + g + '차전' + (isNext ? ' · 다음 경기' : '') + '</span>'
+      + '<span class="og-team r">' + esc(teamShort(ac)) + '</span>'
+      + '</div>';
+  }
+  function poScheduleHTML(po, only, mineCode) {
+    if (!po) return '';
+    poPopulateFinal(po);
+    var nx = poPhase() ? poNextFixture() : null;
+    var h = '<section class="panel po-panel po-sched"><div class="sec-head"><h2>🏆 포스트시즌 일정</h2><span class="sec-sub">4강 3판 2선 · 결승 5판 3선</span></div>';
+    var shown = 0;
+    for (var r = 0; r < po.rounds.length; r++) {
+      var rnd = po.rounds[r];
+      for (var s = 0; s < rnd.series.length; s++) {
+        var se = rnd.series[s];
+        var hasMine = (se.high === mineCode || se.low === mineCode);
+        if (only && !hasMine) continue;
+        shown++;
+        var hiT = se.high ? teamShort(se.high) : null, loT = se.low ? teamShort(se.low) : null;
+        h += '<div class="po-sched-series' + (se.winner ? ' done' : '') + '">';
+        h += '<div class="pss-head"><span class="pss-name">' + esc(se.name) + '</span>'
+          + '<span class="pss-teams">' + (hiT ? esc(hiT) : '4강 승자') + ' <b>' + se.winsH + '</b> : <b>' + se.winsL + '</b> ' + (loT ? esc(loT) : '4강 승자') + '</span>'
+          + (se.winner ? '<span class="pss-win">' + esc(teamShort(se.winner)) + ' 승</span>' : '')
+          + '</div>';
+        if (!se.high || !se.low) {
+          h += '<p class="hint">4강 결과 후 대진이 확정됩니다. (' + se.bestOf + '판 ' + poSeriesNeed(se.bestOf) + '선)</p></div>';
+          continue;
+        }
+        h += '<div class="other-games">';
+        var maxG = se.winner ? se.games.length : se.bestOf;
+        for (var g = 1; g <= maxG; g++) h += poSchedGameRowHTML(se, g, mineCode, nx);
+        h += '</div></div>';
+      }
+    }
+    if (!shown) h += '<p class="hint">내 팀의 포스트시즌 일정이 없습니다.</p>';
+    h += '</section>';
+    return h;
+  }
+  function schedGameRowHTML(g, mine) {
+    var hw = g.hs > g.as;
+    return '<div class="og-row' + (mine ? ' mine' : '') + '">'
+      + '<span class="og-team' + (hw ? ' w' : '') + '">' + esc(teamShort(g.h)) + '</span>'
+      + '<span class="og-score"><b class="' + (hw ? 'w' : '') + '">' + g.hs + '</b> : <b class="' + (!hw ? 'w' : '') + '">' + g.as + '</b>' + (g.ot ? ' <small>OT</small>' : '') + '</span>'
+      + '<span class="og-team r' + (!hw ? ' w' : '') + '">' + esc(teamShort(g.a)) + '</span>'
+      + '</div>';
+  }
+  function schedUpcomingRowHTML(g, mine) {
+    return '<div class="og-row sched' + (mine ? ' mine' : '') + '">'
+      + '<span class="og-team">' + esc(teamShort(g.h)) + '</span>'
+      + '<span class="og-score sched">vs</span>'
+      + '<span class="og-team r">' + esc(teamShort(g.a)) + '</span>'
+      + '</div>';
+  }
+  function leagueScheduleTabHTML() {
+    var round = save.league.round, total = seasonTotal(), i, j;
+    var mineCode = save.teamCode;
+    var only = !!ui.leagueMineOnly;
+    var res = save.league.results || [];
+    var h = '';
+    h += '<div class="sched-tools"><div class="chiprow"><button type="button" class="chip' + (only ? ' on' : '') + '" data-act="league-mine-toggle" aria-pressed="' + (only ? 'true' : 'false') + '">🏀 내 팀 경기만</button></div>'
+      + '<span class="sched-legend">왼쪽 = 홈 팀</span></div>';
+
+    if (save.league.po) h += poScheduleHTML(save.league.po, only, mineCode);
+
+    if (only) {
+      // 내 팀 경기만 — 라운드별 한 줄
+      h += '<section class="panel"><div class="sec-head"><h2>정규리그 일정 · 결과</h2><span class="sec-sub">내 팀 경기만 · ' + total + '라운드</span></div><div class="sched-mine-list">';
+      for (i = 0; i < total; i++) {
+        var gamesM = SCHEDULE[i] || [];
+        var myG = null, myIdx = -1;
+        for (j = 0; j < gamesM.length; j++) if (gamesM[j].h === mineCode || gamesM[j].a === mineCode) { myG = gamesM[j]; myIdx = j; }
+        if (!myG) continue;
+        var isNextM = (i === round && !save.league.done);
+        var rres = res[i] ? res[i][myIdx] : null;
+        var homeM = myG.h === mineCode, oppM = homeM ? myG.a : myG.h;
+        var wonM = rres ? (homeM ? rres.hs > rres.as : rres.as > rres.hs) : null;
+        h += '<div class="sched-mrow' + (isNextM ? ' next' : '') + (rres ? (wonM ? ' w' : ' l') : '') + '">'
+          + '<span class="smr-round">R' + (i + 1) + '</span>'
+          + (rres ? '<span class="smr-res">' + (wonM ? '승' : '패') + '</span>' : '<span class="smr-res pend">' + (isNextM ? '다음' : '예정') + '</span>')
+          + '<span class="smr-opp">' + (homeM ? '홈' : '원정') + ' vs ' + esc(teamShort(oppM)) + '</span>'
+          + (rres ? '<span class="smr-score">' + (homeM ? rres.hs + ' : ' + rres.as : rres.as + ' : ' + rres.hs) + (rres.ot ? ' <small>OT</small>' : '') + '</span>' : '<span class="smr-score dim">—</span>')
+          + '</div>';
+      }
+      h += '</div><p class="hint">R = 라운드 번호 · <b>다음</b> = 다음에 치를 라운드 · 점수는 내 팀 : 상대 순입니다.</p></section>';
+      return h;
+    }
+
+    h += '<section class="panel"><div class="sec-head"><h2>정규리그 일정 · 결과</h2><span class="sec-sub">' + total + '라운드 · 라운드당 5경기</span></div><div class="sched-rounds">';
+    for (i = 0; i < total; i++) {
+      var doneR = !!res[i];
+      var isNextR = (i === round && !save.league.done);
+      var gamesR = doneR ? res[i] : (SCHEDULE[i] || []);
+      h += '<div class="sched-round' + (doneR ? ' done' : '') + (isNextR ? ' next' : '') + '">'
+        + '<div class="sr-head"><span class="sr-title">라운드 ' + (i + 1) + '</span>'
+        + (doneR ? '<span class="sr-state ok">결과</span>' : (isNextR ? '<span class="sr-state now">다음 라운드</span>' : '<span class="sr-state">예정</span>'))
+        + '</div><div class="other-games">';
+      for (j = 0; j < gamesR.length; j++) {
+        var gg = gamesR[j];
+        var isMineG = (gg.h === mineCode || gg.a === mineCode);
+        h += doneR ? schedGameRowHTML(gg, isMineG) : schedUpcomingRowHTML(gg, isMineG);
+      }
+      h += '</div></div>';
+    }
+    h += '</div><p class="hint">위쪽이 1라운드부터 순서대로입니다. <b>다음 라운드</b>는 강조 표시되고, 왼쪽 팀이 홈 팀입니다.</p></section>';
+    return h;
+  }
+
+  // 🏟 경기 진행 탭 — 다음 경기 패널(정규리그 · 포스트시즌) · 진행 버튼 · 최근 경기
+  function leaguePlayTabHTML(st, myRow) {
+    var i, h = '';
     if (save.league.done) {
       var ch = teamByCode(save.league.champion);
       var mine = save.league.champion === save.teamCode;
@@ -3904,23 +4194,41 @@
           + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="play-round" data-mode="game">다음 경기 진행</button>'
           + '<button type="button" class="btn btn-outline btn-lg" data-act="play-round" data-mode="round">라운드 진행 (5경기)</button></div>'
           + '</section>';
+      } else if (poPhase()) {
+        h += '<section class="panel next-panel"><div class="sec-head"><h2>🏆 포스트시즌 진행 중</h2><span class="sec-sub">' + esc(poStageLabel(save.league.po)) + '</span></div>'
+          + '<p class="hint">내 팀의 포스트시즌 경기가 끝났거나 대진이 남아 있습니다. 남은 시리즈는 자동으로 진행됩니다.</p>'
+          + '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="play-round" data-mode="game">남은 포스트시즌 진행 →</button></div></section>';
+      } else {
+        h += '<div class="notice">다음 경기가 없습니다. <b>📅 일정</b> 탭에서 전체 일정을 확인하세요.</div>';
       }
     }
-
-    // v1.2.0.6: 포스트시즌 대진 브래킷 (PO를 치른 시즌이면 종료 후에도 표시)
-    if (save.league.po) h += poBracketHTML(save.league.po);
-
-    h += '<section class="panel"><div class="sec-head"><h2>리그 순위</h2><span class="sec-sub">승률 → 승수 → 득실차</span></div>';
-    h += '<div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th class="tl">팀</th><th>경기</th><th>승</th><th>패</th><th>승률</th><th>득점</th><th>실점</th><th>득실</th></tr></thead><tbody>';
-    for (i = 0; i < st.length; i++) h += standingRowHTML(st[i]);
-    h += '</tbody></table></div><p class="hint">득점·실점은 경기당 평균입니다.</p></section>';
-
     var log = save.league.myLog.slice(-5).reverse();
     if (log.length) {
-      h += '<section class="panel"><div class="sec-head"><h2>최근 경기</h2><span class="sec-sub">최근 5경기</span></div><div class="recent-list">';
+      h += '<section class="panel"><div class="sec-head"><h2>최근 경기</h2><span class="sec-sub">최근 ' + log.length + '경기</span></div><div class="recent-list">';
       for (i = 0; i < log.length; i++) h += recentRowHTML(log[i]);
       h += '</div></section>';
     }
+    return h;
+  }
+
+  function leagueHTML() {
+    var st = computeStandings();
+    var myRow = st[0], i;
+    for (i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRow = st[i];
+    var round = save.league.round;
+    var total = seasonTotal();
+    var poNow = poPhase() ? save.league.po : null;
+    var tab = leagueTabKey();
+    var h = '';
+    h += '<section class="page-head"><div class="page-head-row"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1>'
+      + '<button type="button" class="btn btn-ghost btn-sm rank-help-btn" data-act="open-rank-info">🏆 리그 랭크 안내</button></div>'
+      + '<p class="page-sub">시즌 ' + save.seasonNo + (poNow ? ' 🏆 포스트시즌 · <b>' + esc(poStageLabel(poNow)) + '</b>' : ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드') + ' · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
+    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(Math.min(1, round / total) * 100) + '%"></span></div>';
+    h += leagueTabsHTML();
+    if (tab === 'stats') h += leagueStatsTabHTML(st, myRow);
+    else if (tab === 'schedule') h += leagueScheduleTabHTML();
+    else if (tab === 'play') h += leaguePlayTabHTML(st, myRow);
+    else h += leagueStandingsTabHTML(st, myRow);
     return h;
   }
 
@@ -4108,6 +4416,7 @@
     h += '<h3>📅 출석체크</h3><p><b>홈 · 이벤트 탭</b>의 <b>「출석체크 화면 열기」</b>로 별도 화면에서 하루 1회 출석합니다(기기 로컬 날짜 YYYY-MM-DD 기준 · 매일 00:00 초기화). 7일 주기 보상판: <b>Day1</b> P 2,000 / <b>Day2</b> 훈련 카드 2★ ×2 / <b>Day3</b> P 3,000 / <b>Day4</b> 강화 카드 2★ ×2 / <b>Day5</b> P 5,000 / <b>Day6</b> 훈련 카드 3★ ×1 / <b>Day7</b> 🎟 스카우트권 ×1. 7일을 모두 받으면 다음날 다시 Day1부터 시작하고, 어제 출석하지 않으면 연속 출석이 끊겨 오늘부터 다시 Day1입니다. 연속 출석 일수 · 누적 일수 · 오늘 출석 여부 · 다음 출석까지 남은 시간이 표시됩니다.</p>';
     h += '<h3>🎆 2027 새해맞이 이벤트</h3><p><b>2026-12-28 ~ 2027-01-07</b>(실제 날짜) 기간에 <b>홈 · 이벤트 탭</b>의 배너로 들어가는 별도 화면입니다. 기간 중 <b>1회</b> 참여 보상: <b>포인트 20,270 + 자금 ₩2,027만 + 💠 홀로그램 큐브 ×1 + 🎟 스카우트권 ×1</b>. 기간이 지나면 안내 문구만 표시됩니다. — 2027년에도 KBL 경영과 함께!</p>';
     h += '<h3>📄 서브 화면</h3><p><b>🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트</b>는 탭과 분리된 <b>전체 화면</b>으로 열립니다. 화면 위 <b>← 뒤로</b> 버튼이나 하단 탭으로 돌아올 수 있습니다.</p>';
+    h += '<h3>⚔️ 리그 화면 4개 서브 탭</h3><p><b>리그</b> 탭 맨 위의 서브 탭으로 화면을 나눴습니다(기본 <b>팀순위</b>, 고른 탭은 세션 동안 유지).<br><b>💠 팀순위</b> — 순위표(경기·승·패·승률·득점·실점·득실)와 🏆 포스트시즌 대진 브래킷.<br><b>📊 기록</b> — 팀별 경기당 평균 득점·실점·득실, 내 팀 선수 기록(이번 시즌 내 팀 경기 박스스코어 누적 · 경기당 평균 득점·리바운드·어시스트 · 출전 경기 수), 한 경기 최다 득점 하이라이트(팀·선수). 스틸·블록은 박스스코어에 없어 제외하고, 새 시즌이 시작되면 초기화됩니다.<br><b>📅 일정</b> — 전체 라운드 일정·결과(라운드별 5경기 · 점수 · 승자 · OT), 다음 라운드 강조, <b>「🏀 내 팀 경기만」</b> 토글, 🏆 포스트시즌 일정(시리즈별 결과·예정 경기).<br><b>🏟 경기 진행</b> — 다음 경기 패널(정규리그 · 포스트시즌)과 <b>「다음 경기 진행」</b> · <b>「라운드 진행 (5경기)」</b> 버튼, 최근 경기 결과, 시즌 종료 시 우승 패널·<b>「새 시즌 시작」</b>. 홈의 다음 경기 패널·버튼은 그대로입니다.</p>';
     h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
     h += '<h3>🎴 카드 종류 7종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
       + '<tr><td>라이브</td><td>★1~5</td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>전 구간 없음</td><td>가능</td></tr>'
@@ -5341,6 +5650,18 @@
       ui.tab = node.getAttribute('data-tab');
       if (ui.tab !== 'roster') ui.rosterLimit = 48;
       render();
+      return;
+    }
+    // v1.2.2: 리그 화면 서브 탭 (팀순위 · 기록 · 일정 · 경기 진행) / 「내 팀 경기만」 토글
+    if (act === 'league-tab') {
+      var ltab = node.getAttribute('data-tab');
+      ui.leagueTab = (ltab === 'stats' || ltab === 'schedule' || ltab === 'play') ? ltab : 'standings';
+      render();
+      return;
+    }
+    if (act === 'league-mine-toggle') {
+      ui.leagueMineOnly = !ui.leagueMineOnly;
+      render(true);
       return;
     }
     if (act === 'page-back') { ui.page = null; render(); return; }
