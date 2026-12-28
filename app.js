@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.0.1
+   KBL 경영 — v1.1.1
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,9 +10,28 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.0.1';
+  var VERSION = 'v1.1.1';
   var SAVE_KEY = 'kbl-manage-save-v1';
-  var TOTAL_ROUNDS = 72;
+  var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
+
+  // 리그 랭크 24단계 (v1.1.0) — 낮음→높음: 루키3·2·1 → 아마추어3·2·1 → … → 월드챔피언십3·2·1
+  var RANK_WORDS = ['루키', '아마추어', '세미프로', '익스트림', '프로', '마스터', '그랜드마스터', '월드챔피언십'];
+  var RANK_GAMES = [9, 18, 27, 36, 45, 54, 63, 72];               // v1.1.1: 랭크 묶음(단어)별 팀당 경기수 = 라운드 수
+  var RANKS = (function () {
+    var out = [];
+    for (var g = 0; g < RANK_WORDS.length; g++) {
+      for (var t = 3; t >= 1; t--) {
+        var idx = g * 3 + (3 - t);
+        out.push({ idx: idx, group: g, word: RANK_WORDS[g], tier: t, name: RANK_WORDS[g] + ' ' + t + '리그', short: RANK_WORDS[g] + ' ' + t, games: RANK_GAMES[g] });
+      }
+    }
+    return out;
+  })();
+
+  // AI 난이도 스케일 (v1.1.0): 랭크가 오를수록 잠재·성급 계수·강화·훈련이 함께 오른다
+  var AI_POT_MULT = 1.13;                                         // AI 팀 잠재 평균(2026–27 선발 5인 잠재 OVR) 보정
+  var AI_ENH_OVR = 0.6;                                           // AI 강화 +1당 선발 평균 OVR 보너스
+  var AI_TRAIN_OVR = 0.5;                                         // AI 훈련 LV 1당 선발 평균 OVR 보너스
 
   var AB_KEYS = ['sc', 'th', 'ps', 'rb', 'df', 'ft'];
   var AB_NAME = { sc: '득점', th: '3점', ps: '패스', rb: '리바운드', df: '수비', ft: '자유투' };
@@ -64,6 +83,27 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.1.1', date: '2026-12-28', title: '랭크 묶음별 시즌 경기수',
+      items: [
+        '⚔️ <b>랭크 묶음별 시즌 경기수</b> — <b>루키 9 / 아마추어 18 / 세미프로 27 / 익스트림 36 / 프로 45 / 마스터 54 / 그랜드마스터 63 / 월드챔피언십 72</b> 경기(라운드). 랭크 묶음(단어)이 바뀔 때마다 9경기씩 늘어나고, 같은 묶음 안 3·2·1부는 경기수가 같습니다.',
+        '📅 라운드 수 = 팀당 경기수 (10구단 · 라운드당 5경기). 홈·리그의 <b>라운드 x / N</b> 표기, 일정, 시즌 종료 판정이 모두 현재 랭크 기준으로 바뀝니다.',
+        '⚖️ 짧은 시즌도 상대별로 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다 (예: 루키 9라운드 = 9개 상대와 1경기씩, 아마추어 18라운드 = 홈·원정 1경기씩).'
+      ]
+    },
+    {
+      version: 'v1.1.0', date: '2026-12-28', title: '리그 랭크 24단계 · AI 난이도 · 우승 승격 · 5성 선수 선택권',
+      items: [
+        '🪜 <b>리그 랭크 24단계</b> — 루키 3리그에서 시작해 <b>루키 3~1 → 아마추어 3~1 → 세미프로 3~1 → 익스트림 3~1 → 프로 3~1 → 마스터 3~1 → 그랜드마스터 3~1 → 월드챔피언십 3~1</b>. 시작 랭크는 <b>루키 3리그</b>입니다.',
+        '🏅 홈 헤더(상단·히어로)와 <b>리그 탭</b>에 현재 랭크 배지, 리그 탭에 24단계 <b>랭크 사다리</b>(현재 강조 · 다음 랭크 · 최고 랭크)를 추가.',
+        '🤖 <b>AI 난이도 스케일</b> — 랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>가 함께 올라갑니다. 리그 탭에서 현재·다음 랭크의 AI 난이도를 확인할 수 있습니다.',
+        '🏆 <b>승격</b> — 시즌 우승(1위)하면 <b>다음 랭크로 승격</b>. 우승하지 못하면 같은 랭크 유지(강등 없음), 최고 랭크(월드챔피언십 1리그) 우승은 최고 랭크 유지.',
+        '⭐ <b>루키 3리그 우승 보상 — 5성 선수 선택권</b>: 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 <b>라이브 ★5</b>로 영입. 티켓으로 저장되어 홈·이벤트 탭에서 사용합니다.',
+        '🎁 <b>랭크별 시즌 보상</b> — 자금 · 포인트 · 훈련/강화 카드 · 희귀 아이템이 랭크가 높을수록 커집니다.',
+        '🎬 <b>시작 흐름 변경</b> — 개막 5성 선택 이벤트를 시작에서 제거: 감독 이름 → 구단 선택 → 🤝 외국인 1명 → 🇰🇷 국내 1명 → 🎁 선수단 지급(3단계)으로 끝. AI 시즌 성장(+3%)은 없어지고 매 시즌 그 랭크의 난이도로 리셋됩니다.',
+        '💾 v1.0.1 저장 호환 — 랭크가 없던 저장은 <b>루키 3리그</b>로 이어 가고, 진행 라운드가 새 경기수(9)를 넘으면 그 시즌을 종료 처리한 뒤 새 시즌을 시작합니다.'
+      ]
+    },
     {
       version: 'v1.0.1', date: '2026-12-28', title: '라인업 설정 + 전력 = 선발 5인 평균 OVR',
       items: [
@@ -117,7 +157,7 @@
   };
   var RARE_KEYS = ['tbreak', 'limitCard', 'reroll'];
   var RARE_NAME = { tbreak: '훈련 돌파권', limitCard: '한계 돌파 카드', reroll: '훈련 재분배권' };
-  var TICKET_NAME = { scoutTicket: '스카우트권', playerPick: '선수 선택 영입권', posPick: '포지션 선택권', best5Pack: 'BEST5 선택팩' };
+  var TICKET_NAME = { scoutTicket: '스카우트권', playerPick: '선수 선택 영입권', posPick: '포지션 선택권', best5Pack: 'BEST5 선택팩', fiveStarTicket: '5성 선수 선택권' };
   var POS_STAR_RATE = { 5: 5, 4: 15, 3: 30, 2: 30, 1: 20 };     // 포지션 선택권 성급 확률(%)
 
   // 가이드 미션 8단계 (인덱스 0~7)
@@ -132,14 +172,27 @@
     { id: 7, ico: '🏅', title: '최종: 가이드 미션 모두 완료', goal: '1~7번 미션 모두 받기', reward: { best5Pack: 1 }, rewardText: '🏅 그 팀 BEST5 선수 선택팩 (1인)' }
   ];
 
-  // 시즌 종료 상금
-  var SEASON_PRIZE = {
-    champion: { cash: 50000000, pt: 20000, tbreak: 2, limitCard: 3, reroll: 2 },
-    top4: { cash: 20000000, pt: 8000, tbreak: 1, limitCard: 1, reroll: 1 },
-    rest: { cash: 8000000, pt: 3000, tbreak: 0, limitCard: 1, reroll: 0 }
-  };
+  // 시즌 종료 보상 (v1.1.0: 랭크가 높을수록 커진다) — rankIdx 0(루키3) ~ 23(월드챔피언십1)
+  //  champion = 우승(1위) / top4 = 2~4위 / rest = 5위 이하
+  function seasonPrizeFor(rankIdx, tier) {
+    var r = clamp(Math.floor(Number(rankIdx) || 0), 0, RANKS.length - 1);
+    var tc = [0, 0, 0, 0, 0, 0], hc = [0, 0, 0, 0, 0, 0];
+    if (tier === 'champion') {
+      tc[2] = 5 + r; tc[3] = 1 + Math.floor(r / 3); tc[4] = Math.floor(r / 6);
+      for (var i = 2; i <= 4; i++) hc[i] = tc[i];
+      return { tier: 'champion', cash: 50000000 + 2500000 * r, pt: 20000 + 1000 * r, tbreak: 2 + Math.floor(r / 8), limitCard: 3 + Math.floor(r / 6), reroll: 2 + Math.floor(r / 8), tc: tc, hc: hc };
+    }
+    if (tier === 'top4') {
+      tc[2] = 2 + Math.floor(r / 2); tc[3] = Math.floor(r / 4); tc[4] = Math.floor(r / 12);
+      for (var j = 2; j <= 4; j++) hc[j] = tc[j];
+      return { tier: 'top4', cash: 20000000 + 800000 * r, pt: 8000 + 300 * r, tbreak: 1 + Math.floor(r / 12), limitCard: 1 + Math.floor(r / 6), reroll: 1 + Math.floor(r / 12), tc: tc, hc: hc };
+    }
+    tc[2] = 1 + Math.floor(r / 4); tc[3] = Math.floor(r / 8);
+    for (var k = 2; k <= 4; k++) hc[k] = tc[k];
+    return { tier: 'rest', cash: 8000000 + 300000 * r, pt: 3000 + 100 * r, tbreak: 0, limitCard: 1 + Math.floor(r / 12), reroll: 0, tc: tc, hc: hc };
+  }
 
-  var START_RES = { pt: 10000, cash: 50000000, tc: [0, 15, 5, 0, 0, 0], hc: [0, 15, 5, 0, 0, 0], tbreak: 1, limitCard: 1, reroll: 1, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0 };
+  var START_RES = { pt: 10000, cash: 50000000, tc: [0, 15, 5, 0, 0, 0], hc: [0, 15, 5, 0, 0, 0], tbreak: 1, limitCard: 1, reroll: 1, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0 };
 
   var EVENT_FIVE_NAMES = ['패리스 배스', '루이스 킹', '자밀 워니', '케렘 칸터', '아셈 마레이', '케베 알루마'];
   var LIVE_KEY_FALLBACK = 'S49G01';
@@ -379,6 +432,42 @@
   function seasonOrder(key) { var s = DATA.seasonByKey[key]; return s ? s.order : -1; }
 
   /* ---------------------------------------------------------------
+     3-b. 리그 랭크 (v1.1.0) · 랭크별 경기수 (v1.1.1) · AI 난이도
+     --------------------------------------------------------------- */
+  function rankOf(i) { return RANKS[clamp(Math.floor(Number(i) || 0), 0, RANKS.length - 1)]; }
+  function curRank() { return clamp(Math.floor(Number(save && save.rank) || 0), 0, RANKS.length - 1); }
+  function curRankInfo() { return RANKS[curRank()]; }
+  // 랭크 묶음(단어)별 팀당 경기수 = 라운드 수 (루키 9 … 월드챔피언십 72)
+  function rankGamesFor(rankIdx) { return RANK_GAMES[Math.floor(clamp(Math.floor(Number(rankIdx) || 0), 0, RANKS.length - 1) / 3)]; }
+  // 이번 시즌의 라운드 수 (시즌 시작 시 고정 · 승격 후에도 이번 시즌 표기는 유지)
+  function seasonTotal() {
+    if (save && save.league && save.league.total >= 1) return save.league.total;
+    return rankGamesFor(curRank());
+  }
+
+  // AI 성급: 랭크 0~4 ★1, 5~9 ★2, 10~14 ★3, 15~19 ★4, 20~23 ★5
+  function aiStarOf(r) { return clamp(1 + Math.floor(clamp(r, 0, RANKS.length - 1) / 5), 1, 5); }
+  // AI 성급 계수: STAR_COEF[0.70 … 1.00] 사이를 랭크에 따라 매끄럽게 올린다 (★5면 1.00)
+  function aiStarCoef(r) {
+    r = clamp(r, 0, RANKS.length - 1);
+    var star = aiStarOf(r);
+    if (star >= 5) return STAR_COEF[4];
+    var bandStart = (star - 1) * 5;
+    var frac = clamp((r - bandStart) / 5, 0, 1);
+    return Math.round((STAR_COEF[star - 1] + (STAR_COEF[star] - STAR_COEF[star - 1]) * frac) * 10000) / 10000;
+  }
+  function aiEnhOf(r) { return Math.round(10 * clamp(r, 0, RANKS.length - 1) / (RANKS.length - 1)); }
+  function aiTrainOf(r) { return Math.round(25 * clamp(r, 0, RANKS.length - 1) / (RANKS.length - 1)); }
+  function aiDifficulty(rankIdx) {
+    rankIdx = clamp(Math.floor(Number(rankIdx) || 0), 0, RANKS.length - 1);
+    var star = aiStarOf(rankIdx), enh = aiEnhOf(rankIdx), train = aiTrainOf(rankIdx);
+    return {
+      rank: rankIdx, rankInfo: RANKS[rankIdx], star: star, coef: aiStarCoef(rankIdx), enh: enh, train: train,
+      enhBonus: r1(AI_ENH_OVR * enh), trainBonus: r1(AI_TRAIN_OVR * train)
+    };
+  }
+
+  /* ---------------------------------------------------------------
      4. 리그 일정 / 경기 시뮬레이션
      --------------------------------------------------------------- */
   function buildSchedule() {
@@ -388,23 +477,29 @@
     if (n < 2 || n % 2 !== 0) return [];
     var arr = codes.slice();
     var single = [];
+    var homeCnt = {};
+    for (i = 0; i < n; i++) homeCnt[codes[i]] = 0;
     for (var r = 0; r < n - 1; r++) {
       var round = [];
       for (var j = 0; j < n / 2; j++) {
         var a = arr[j], b = arr[n - 1 - j];
-        if ((r + j) % 2 === 0) round.push({ h: a, a: b }); else round.push({ h: b, a: a });
+        // 홈 경기가 적은 팀을 우선 홈으로 → 9라운드(단일 RR)에서도 팀당 홈 4~5경기로 균형
+        var home;
+        if (homeCnt[a] < homeCnt[b]) home = a;
+        else if (homeCnt[b] < homeCnt[a]) home = b;
+        else home = ((r + j) % 2 === 0) ? a : b;
+        round.push(home === a ? { h: a, a: b } : { h: b, a: a });
+        homeCnt[home]++;
       }
       single.push(round);
       var last = arr.pop(); arr.splice(1, 0, last);
     }
-    // 더블 라운드 로빈 (18라운드): 단일 RR + 홈/원정 반전
-    var dbl = [];
-    for (i = 0; i < single.length; i++) dbl.push(single[i].map(function (g) { return { h: g.h, a: g.a }; }));
-    for (i = 0; i < single.length; i++) dbl.push(single[i].map(function (g) { return { h: g.a, a: g.h }; }));
-    // 4사이클 = 72라운드 (팀당 72경기, 각 상대 8경기 4홈 4원)
+    // 8사이클 × 9라운드 = 72라운드 (사이클마다 홈/원정 반전 → 짝수 사이클에서 홈/원정 균형)
+    // prefix N=9·18·…·72 모두 팀당 N경기 · 상대별 최대한 고르게 · 홈/원정 균형
     var sched = [];
-    for (var c = 0; c < 4; c++) {
-      for (i = 0; i < dbl.length; i++) sched.push(dbl[i].map(function (g) { return { h: g.h, a: g.a }; }));
+    for (var c = 0; c < 8; c++) {
+      var flip = (c % 2 === 1);
+      for (i = 0; i < single.length; i++) sched.push(single[i].map(function (g) { return flip ? { h: g.a, a: g.h } : { h: g.h, a: g.a }; }));
     }
     return sched;
   }
@@ -448,21 +543,37 @@
     }
     return out;
   }
-  // AI 팀 전력 = AI 선발 5인 평균 OVR(잠재 OVR 가중평균) + AI 세트덱 점수
-  function aiBasePower(teamCode) {
+  // AI 팀 잠재 평균 = AI 선발 5인의 2026–27 잠재 OVR 가중평균
+  function aiPotAvg(teamCode) {
     var five = aiStartingFive(teamCode);
-    if (!five.length) return 70 + AI_SET_BONUS;
+    if (!five.length) return 65.2;
     var sum = 0;
     for (var i = 0; i < five.length; i++) sum += weightedAb(five[i].ab);
-    return r1(sum / five.length) + AI_SET_BONUS;
+    return r1(sum / five.length);
   }
-  function aiPower(teamCode) {
-    var base = aiBasePower(teamCode);
-    var scale = 1 + 0.03 * (save.seasonNo - 1);
-    if (save.seasonNo > 1) return r1((base - AI_SET_BONUS) * scale + AI_SET_BONUS);
-    return base;
+  // AI 선발 평균 OVR (랭크 기준) = 잠재 평균 × AI_POT_MULT × 성급 계수 + 강화 보너스 + 훈련 보너스
+  function aiStarterAvgFor(teamCode, rankIdx) {
+    var d = aiDifficulty(rankIdx);
+    return r1(aiPotAvg(teamCode) * AI_POT_MULT * d.coef + AI_ENH_OVR * d.enh + AI_TRAIN_OVR * d.train);
   }
-
+  // AI 팀 전력 = AI 선발 5인 평균 OVR(랭크 난이도 반영) + AI 세트덱 점수 15
+  function aiBasePower(teamCode) { return r1(aiStarterAvgFor(teamCode, curRank()) + AI_SET_BONUS); }
+  function aiPower(teamCode) { return aiBasePower(teamCode); }
+  // 랭크별 AI 난이도 요약 (10팀 범위)
+  function rankDifficultySummary(rankIdx) {
+    var d = aiDifficulty(rankIdx), min = 999, max = 0, sum = 0, n = 0;
+    for (var i = 0; i < DATA.teams.length; i++) {
+      var v = aiStarterAvgFor(DATA.teams[i].code, rankIdx);
+      if (v < min) min = v; if (v > max) max = v; sum += v; n++;
+    }
+    if (!n) { min = 0; max = 0; sum = 0; n = 1; }
+    var avg = r1(sum / n);
+    return {
+      rank: d.rank, rankInfo: d.rankInfo, star: d.star, coef: d.coef, enh: d.enh, train: d.train,
+      avg: avg, min: r1(min), max: r1(max),
+      powerAvg: r1(avg + AI_SET_BONUS), powerMin: r1(min + AI_SET_BONUS), powerMax: r1(max + AI_SET_BONUS)
+    };
+  }
   function tri() { return Math.random() + Math.random() + Math.random() - 1.5; }
   function winProb(myPower, oppPower, home) {
     var m = TEAM_POWER_K * (myPower - oppPower) + (home ? HOME_COURT : -HOME_COURT);
@@ -520,7 +631,7 @@
   function nextFixture() {
     if (!save) return null;
     var r = save.league.round;
-    if (save.league.done || r >= TOTAL_ROUNDS || !SCHEDULE[r]) return null;
+    if (save.league.done || r >= seasonTotal() || !SCHEDULE[r]) return null;
     var games = SCHEDULE[r];
     for (var i = 0; i < games.length; i++) {
       if (games[i].h === save.teamCode) return { round: r + 1, home: true, opp: games[i].a, game: games[i] };
@@ -559,13 +670,13 @@
 
   function defaultSave(manager, teamCode) {
     return {
-      v: 1, manager: manager, teamCode: teamCode, createdAt: Date.now(), updatedAt: Date.now(), seasonNo: 1, nextUid: 1,
-      res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0 },
+      v: 1, manager: manager, teamCode: teamCode, createdAt: Date.now(), updatedAt: Date.now(), seasonNo: 1, nextUid: 1, rank: 0,
+      res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0 },
       roster: [], dex: [],
       lineup: [null, null, null, null, null],
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
-      league: { round: 0, results: [], myLog: [], done: false, champion: null, prize: null },
+      league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], done: false, champion: null, prize: null },
       career: { matches: 0, wins: 0, seasons: 0, scouts: 0 }
     };
   }
@@ -622,6 +733,15 @@
     o.res.playerPick = Math.max(0, Number(o.res.playerPick) || 0);
     o.res.posPick = Math.max(0, Number(o.res.posPick) || 0);
     o.res.best5Pack = Math.max(0, Number(o.res.best5Pack) || 0);
+    o.res.fiveStarTicket = Math.max(0, Number(o.res.fiveStarTicket) || 0);
+    // v1.1.0: 리그 랭크 (v1.0.1 저장 = 랭크 없음 → 0 루키3리그). 깨진 값 방어
+    var legacyRank = (o.rank === undefined || o.rank === null || o.rank === '' || !isFinite(Number(o.rank)));
+    var rk = Math.floor(Number(o.rank));
+    if (!isFinite(rk) || rk < 0) rk = 0;
+    if (rk > RANKS.length - 1) rk = RANKS.length - 1;
+    o.rank = rk;
+    // v1.0.1 저장 호환: 시작 흐름이 끝났는데 개막 5성 선택만 받지 못한 저장 → 5성 선수 선택권 1장으로 지급
+    if (legacyRank && o.event && o.event.foreignPick && o.event.domesticPick && !o.event.openingClaimed && o.res.fiveStarTicket < 1) o.res.fiveStarTicket = 1;
     if (!o.guide || !(o.guide.claimed instanceof Array)) o.guide = { claimed: [false, false, false, false, false, false, false, false] };
     while (o.guide.claimed.length < 8) o.guide.claimed.push(false);
     if (!o.career) o.career = { matches: 0, wins: 0, seasons: 0, scouts: 0 };
@@ -637,6 +757,7 @@
     o.event.openingClaimed = !!o.event.openingClaimed;
     if (o.event.openingPick === undefined) o.event.openingPick = null;
     o.league.round = clamp(Number(o.league.round) || 0, 0, TOTAL_ROUNDS);
+    if (!(o.league.total >= 1) || RANK_GAMES.indexOf(Number(o.league.total)) < 0) o.league.total = rankGamesFor(o.rank);
     if (!(o.league.myLog instanceof Array)) o.league.myLog = [];
     o.league.done = !!o.league.done;
     if (o.league.champion === undefined) o.league.champion = null;
@@ -1411,7 +1532,7 @@
 
   function doPlayRound(mode) {
     if (!save) return;
-    if (save.league.done || save.league.round >= TOTAL_ROUNDS) { toast('정규시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return; }
+    if (save.league.done || save.league.round >= seasonTotal()) { toast('정규시즌이 종료되었습니다. 새 시즌을 시작하세요.', 'warn'); return; }
     var r = save.league.round;
     var roundGames = SCHEDULE[r];
     if (!roundGames) { toast('일정을 불러오지 못했습니다.', 'warn'); return; }
@@ -1450,7 +1571,7 @@
       data.my = { home: home, oppCode: oppCode, us: us, them: them, win: win, ot: mr.ot, box: box, condText: condText, myPower: L.power, oppPower: oppPow, set: L.set, ovrSum: L.ovrSum, ovrAvg: L.ovrAvg };
       data.reward = reward;
     }
-    data.finished = save.league.round >= TOTAL_ROUNDS;
+    data.finished = save.league.round >= seasonTotal();
     saveGame();
     renderHeader();
     ui.modal = { kind: 'roundResult', data: data };
@@ -1459,39 +1580,55 @@
   }
 
   function finishSeasonIfNeeded() {
-    if (!save || save.league.done || save.league.round < TOTAL_ROUNDS) return;
+    if (!save || save.league.done || save.league.round < seasonTotal()) return;
     var st = computeStandings();
     var champ = st[0].code;
     var myRank = 1;
     for (var i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRank = st[i].rank;
+    var rankBefore = curRank();
+    var mine = champ === save.teamCode;
+    var tier = mine ? 'champion' : (myRank <= 4 ? 'top4' : 'rest');
     save.league.done = true;
     save.league.champion = champ;
-    var prize = champ === save.teamCode ? SEASON_PRIZE.champion : (myRank <= 4 ? SEASON_PRIZE.top4 : SEASON_PRIZE.rest);
+    var prize = seasonPrizeFor(rankBefore, tier);
     save.res.cash += prize.cash;
     save.res.pt += prize.pt;
     save.res.tbreak = (save.res.tbreak || 0) + prize.tbreak;
     save.res.limitCard = (save.res.limitCard || 0) + prize.limitCard;
     save.res.reroll = (save.res.reroll || 0) + prize.reroll;
-    save.league.prize = { rank: myRank, champion: champ, cash: prize.cash, pt: prize.pt, tbreak: prize.tbreak, limitCard: prize.limitCard, reroll: prize.reroll };
+    for (var s = 1; s <= 5; s++) {
+      if (prize.tc[s]) save.res.tc[s] = (save.res.tc[s] || 0) + prize.tc[s];
+      if (prize.hc[s]) save.res.hc[s] = (save.res.hc[s] || 0) + prize.hc[s];
+    }
+    // v1.1.0: 우승 시 다음 랭크로 승격 (최고 랭크 우승은 유지 · 강등 없음). 루키 3리그 우승 → 5성 선수 선택권 1장
+    var promoted = false, fiveStar = false;
+    if (mine) {
+      if (rankBefore < RANKS.length - 1) { save.rank = rankBefore + 1; promoted = true; }
+      if (rankBefore === 0) { save.res.fiveStarTicket = (save.res.fiveStarTicket || 0) + 1; fiveStar = true; }
+    }
+    save.league.prize = {
+      rank: myRank, champion: champ, tier: tier, rankBefore: rankBefore, rankAfter: curRank(), promoted: promoted, fiveStarTicket: fiveStar ? 1 : 0,
+      cash: prize.cash, pt: prize.pt, tbreak: prize.tbreak, limitCard: prize.limitCard, reroll: prize.reroll, tc: prize.tc, hc: prize.hc
+    };
     save.career.seasons = (save.career.seasons || 0) + 1;
     saveGame();
     renderHeader();
     ui.modal = { kind: 'seasonEnd' };
     renderModal();
-    toast('🏆 시즌 ' + save.seasonNo + ' 종료! 우승: ' + teamName(champ), 'ok');
+    toast('🏆 시즌 ' + save.seasonNo + ' 종료! 우승: ' + teamName(champ) + (promoted ? ' · ' + RANKS[save.rank].name + '로 승격!' : ''), 'ok');
   }
 
   function doNewSeason() {
     if (!save) return;
     if (!save.league.done) { toast('정규시즌이 아직 끝나지 않았습니다.', 'warn'); return; }
     save.seasonNo += 1;
-    save.league = { round: 0, results: [], myLog: [], done: false, champion: null, prize: null };
+    save.league = { round: 0, total: rankGamesFor(curRank()), results: [], myLog: [], done: false, champion: null, prize: null };
     saveGame();
     ui.modal = null; ui.confirmBack = null; ui.afterClose = null;
     ui.tab = 'league';
     renderModal();
     render();
-    toast('시즌 ' + save.seasonNo + ' 개막! 새 정규리그가 편성되었습니다.', 'ok');
+    toast('시즌 ' + save.seasonNo + ' 개막! ' + curRankInfo().name + ' 새 정규리그(' + seasonTotal() + '라운드)가 편성되었습니다.', 'ok');
   }
 
   /* ---------------------------------------------------------------
@@ -1678,8 +1815,8 @@
       + '<div class="hero-ball" aria-hidden="true">🏀</div>'
       + '<p class="hero-kicker">컴프야V26 감성 · KBL 카드 육성 경영</p>'
       + '<h1 class="hero-title">KBL <span>경영</span></h1>'
-      + '<p class="hero-sub">감독이 되어 구단을 맡고, 라이브 · 시즌 · 임팩트 · 시그니처 · BEST5 · 올스타 카드를 훈련·강화로 키워 72라운드 정규리그 정상에 도전하세요.</p>'
-      + '<div class="hero-tags"><span>🃏 카드 6종</span><span>📅 31개 시즌</span><span>⭐ BEST5 152장</span><span>🏆 10구단 리그</span></div>'
+      + '<p class="hero-sub">감독이 되어 구단을 맡고, 라이브 · 시즌 · 임팩트 · 시그니처 · BEST5 · 올스타 카드를 훈련·강화로 키워 <b>루키 3리그</b>부터 24단계 리그 랭크를 올라 월드챔피언십 1리그 정상에 도전하세요.</p>'
+      + '<div class="hero-tags"><span>🪜 리그 랭크 24단계</span><span>🃏 카드 6종</span><span>📅 31개 시즌</span><span>⭐ BEST5 152장</span></div>'
       + '</section>';
     html += '<section class="panel onboard-step">'
       + '<h2 class="step-title"><span class="step-no">1</span> 감독 이름</h2>'
@@ -1702,7 +1839,7 @@
     html += '</div></section>';
     html += '<div class="onboard-cta">'
       + '<button type="button" id="btnStart" class="btn btn-primary btn-xl" data-act="onboard-start">감독 취임 →</button>'
-      + '<p class="hint center">시작하면 선택 구단 선수 전원이 <b>라이브 ★1</b> 카드로 지급되고, 이어서 <b>외국인 1명 · 국내 1명(임팩트 ★4)</b>과 <b>개막 라이브 ★5</b>를 선택합니다.</p>'
+      + '<p class="hint center">시작하면 선택 구단 선수 전원이 <b>라이브 ★1</b> 카드로 지급되고, 이어서 <b>외국인 1명 · 국내 1명(임팩트 ★4)</b>을 영입합니다. 랭크는 <b>루키 3리그</b>부터 시작합니다.</p>'
       + '</div>';
     html += '<div class="onboard-foot"><button type="button" class="linkbtn" data-act="open-help">📖 게임 방법 · 확률표 보기</button></div>';
     html += '</div>';
@@ -1728,7 +1865,7 @@
   function itemCount() {
     if (!save) return 0;
     var r = save.res;
-    return (r.tbreak || 0) + (r.limitCard || 0) + (r.reroll || 0) + (r.scoutTicket || 0) + (r.playerPick || 0) + (r.posPick || 0) + (r.best5Pack || 0);
+    return (r.tbreak || 0) + (r.limitCard || 0) + (r.reroll || 0) + (r.scoutTicket || 0) + (r.playerPick || 0) + (r.posPick || 0) + (r.best5Pack || 0) + (r.fiveStarTicket || 0);
   }
 
   function renderHeader() {
@@ -1744,6 +1881,7 @@
     var tc = byId('hdTc'); if (tc) tc.textContent = sumArr(save.res.tc, 1) + '장';
     var hc = byId('hdHc'); if (hc) hc.textContent = sumArr(save.res.hc, 1) + '장';
     var it = byId('hdItems'); if (it) it.textContent = itemCount() + '개';
+    var hr = byId('hdRank'); if (hr) hr.textContent = curRankInfo().name;
   }
 
   function renderTabbar() {
@@ -1799,7 +1937,8 @@
     // --- 히어로
     h += '<section class="home-hero">';
     h += '<div class="hh-top"><span class="hh-badge">' + esc(team.short) + '</span>'
-      + '<span class="hh-season">시즌 ' + save.seasonNo + ' · 라운드 ' + save.league.round + ' / ' + TOTAL_ROUNDS + '</span></div>';
+      + '<span class="hh-rank">🪜 ' + esc(curRankInfo().name) + '</span>'
+      + '<span class="hh-season">시즌 ' + save.seasonNo + ' · 라운드 ' + save.league.round + ' / ' + seasonTotal() + '</span></div>';
     h += '<h1 class="hh-team">' + esc(team.name) + '</h1>';
     h += '<p class="hh-manager">감독 ' + esc(save.manager) + '</p>';
     h += '<div class="hh-record"><span class="rank-pill">리그 ' + myRow.rank + '위</span><span>' + myRow.w + '승 ' + myRow.l + '패</span><span>승률 ' + pctStr(myRow.pct) + '</span>'
@@ -1827,6 +1966,13 @@
     h += '</div>';
     h += '</section>';
 
+    // --- 5성 선수 선택권 보유 배너 (v1.1.0: 루키 3리그 우승 보상)
+    if ((save.res.fiveStarTicket || 0) > 0) {
+      h += '<section class="panel ticket-banner"><div class="sec-head"><h2>⭐ 5성 선수 선택권 <span class="pill">×' + save.res.fiveStarTicket + '</span></h2></div>'
+        + '<p class="hint">루키 3리그 우승 보상 — 6인 중 1명을 <b>라이브 ★5</b>으로 영입하세요.</p>'
+        + '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="use-five-star">⭐ 5성 선수 선택하러 가기 →</button></section>';
+    }
+
     // --- 가이드 미션 미니 카드
     var gProg = guideProgress(), gClaim = guideClaimable();
     h += '<section class="panel guide-mini' + (gClaim > 0 ? ' has' : '') + '">'
@@ -1841,9 +1987,10 @@
       var ch = teamByCode(save.league.champion);
       var mine = save.league.champion === save.teamCode;
       h += '<section class="panel next-panel season-done' + (mine ? ' mine' : '') + '">'
-        + '<div class="sec-head"><h2>🏆 시즌 ' + save.seasonNo + ' 종료</h2></div>'
+        + '<div class="sec-head"><h2>🏆 시즌 ' + save.seasonNo + ' 종료</h2><span class="rank-badge sm">' + esc(rankOf(save.league.prize && save.league.prize.rankBefore !== undefined ? save.league.prize.rankBefore : curRank()).name) + '</span></div>'
         + '<p class="sd-line">우승: <b>' + esc(ch.name) + '</b>' + (mine ? ' — 🎉 우리 팀 우승!' : '') + '</p>'
-        + '<p class="hint">우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)</p>'
+        + '<p class="hint">우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)' + (save.league.prize && save.league.prize.promoted ? ' · ⬆️ <b>' + esc(curRankInfo().name) + '</b>로 승격!' : '') + '</p>'
+        + ((save.res.fiveStarTicket || 0) > 0 && save.league.prize && save.league.prize.fiveStarTicket ? '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="use-five-star">⭐ 5성 선수 선택 →</button>' : '')
         + '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="season-detail">시상 결과</button>'
         + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div></section>';
     } else if (nx) {
@@ -1852,7 +1999,7 @@
       var d = r1(L.power - oppPow);
       var wp = winProb(L.power, oppPow, nx.home);
       h += '<section class="panel next-panel">'
-        + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">라운드 ' + nx.round + ' / ' + TOTAL_ROUNDS + '</span></div>'
+        + '<div class="sec-head"><h2>다음 경기</h2><span class="sec-sub">라운드 ' + nx.round + ' / ' + seasonTotal() + '</span></div>'
         + '<div class="vs-row">'
         + '<div class="vs-side me"><small>' + esc(team.short) + '</small><b>내 팀</b><span>전력 ' + fmtAb(L.power) + '</span></div>'
         + '<div class="vs-mid"><span class="vs-vs">VS</span><span class="vs-venue ' + (nx.home ? 'home' : 'away') + '">' + (nx.home ? '홈' : '원정') + '</span></div>'
@@ -1880,7 +2027,7 @@
       + '<button type="button" class="res-cell" data-act="open-res"><small>자금 ₩</small><b>' + fmtCash(save.res.cash) + '</b></button>'
       + '<button type="button" class="res-cell" data-act="open-res"><small>훈련 카드</small><b>' + sumArr(save.res.tc, 1) + '장</b><span>1★ ' + save.res.tc[1] + ' · 2★ ' + save.res.tc[2] + ' · 3★ ' + save.res.tc[3] + '</span></button>'
       + '<button type="button" class="res-cell" data-act="open-res"><small>강화 카드</small><b>' + sumArr(save.res.hc, 1) + '장</b><span>1★ ' + save.res.hc[1] + ' · 2★ ' + save.res.hc[2] + ' · 3★ ' + save.res.hc[3] + '</span></button>'
-      + '<button type="button" class="res-cell" data-act="open-res"><small>아이템 · 티켓</small><b>' + itemCount() + '개</b><span>스카우트권 ' + (save.res.scoutTicket || 0) + ' · 포지션권 ' + (save.res.posPick || 0) + ' · 영입권 ' + (save.res.playerPick || 0) + ' · BEST5팩 ' + (save.res.best5Pack || 0) + '</span></button>'
+      + '<button type="button" class="res-cell" data-act="open-res"><small>아이템 · 티켓</small><b>' + itemCount() + '개</b><span>스카우트권 ' + (save.res.scoutTicket || 0) + ' · 포지션권 ' + (save.res.posPick || 0) + ' · 영입권 ' + (save.res.playerPick || 0) + ' · BEST5팩 ' + (save.res.best5Pack || 0) + ' · 5성권 ' + (save.res.fiveStarTicket || 0) + '</span></button>'
       + '</div></section>';
 
     // --- 도움말 / 초기화
@@ -2175,22 +2322,69 @@
       + '</div>';
   }
 
+  function rankLadderHTML() {
+    var cur = curRank();
+    var ci = RANKS[cur];
+    var next = cur < RANKS.length - 1 ? RANKS[cur + 1] : null;
+    var h = '<section class="panel rank-panel">';
+    h += '<div class="sec-head"><h2>🪜 리그 랭크 <small>24단계</small></h2><span class="rank-badge">' + esc(ci.name) + '</span></div>';
+    h += '<p class="rank-sub">현재 <b>' + esc(ci.name) + '</b> · 다음 랭크 <b>' + (next ? esc(next.name) : '최고 랭크') + '</b> · 최고 랭크 <b>' + esc(RANKS[RANKS.length - 1].name) + '</b></p>';
+    h += '<div class="rank-ladder">';
+    for (var g = 0; g < RANK_WORDS.length; g++) {
+      var isCurGroup = (Math.floor(cur / 3) === g);
+      h += '<div class="rl-col' + (isCurGroup ? ' cur-col' : '') + '">';
+      h += '<span class="rl-word">' + esc(RANK_WORDS[g]) + '</span><span class="rl-games">' + RANK_GAMES[g] + '경기</span>';
+      for (var t = 3; t >= 1; t--) {
+        var idx = g * 3 + (3 - t);
+        var cls = 'rl-chip' + (idx === cur ? ' cur' : (idx < cur ? ' done' : ''));
+        h += '<span class="' + cls + '" data-rank="' + idx + '" title="' + esc(RANKS[idx].name) + ' · ' + RANKS[idx].games + '경기">' + t + '</span>';
+      }
+      h += '</div>';
+    }
+    h += '</div><p class="hint">숫자는 리그 번호(3→2→1부) · 노란색 = 현재 랭크 · 체크(✓) = 지나온 랭크. <b>우승하면 다음 랭크로 승격</b>, 우승 외에는 같은 랭크 유지(강등 없음).</p></section>';
+    return h;
+  }
+
+  function aiDifficultyHTML() {
+    var cur = curRank();
+    var d = rankDifficultySummary(cur);
+    var nx = cur < RANKS.length - 1 ? rankDifficultySummary(cur + 1) : null;
+    var h = '<section class="panel diff-panel">';
+    h += '<div class="sec-head"><h2>🤖 AI 난이도</h2><span class="sec-sub">' + esc(d.rankInfo.name) + '</span></div>';
+    h += '<div class="diff-grid">'
+      + '<div class="diff-cell"><small>카드 성급</small><b>★' + d.star + '</b></div>'
+      + '<div class="diff-cell"><small>강화</small><b>+' + d.enh + '</b></div>'
+      + '<div class="diff-cell"><small>훈련</small><b>LV ' + d.train + '</b></div>'
+      + '<div class="diff-cell wide"><small>AI 선발 평균 OVR</small><b>' + fmt1(d.avg) + ' <i>(' + fmtAb(d.min) + '~' + fmtAb(d.max) + ')</i></b></div>'
+      + '<div class="diff-cell wide"><small>AI 팀 전력 (선발 평균 + 세트덱 15)</small><b>' + fmt1(d.powerAvg) + ' <i>(' + fmtAb(d.powerMin) + '~' + fmtAb(d.powerMax) + ')</i></b></div>'
+      + '</div>';
+    if (nx) h += '<p class="hint">다음 랭크 <b>' + esc(nx.rankInfo.name) + '</b> — ★' + nx.star + ' · 강화 +' + nx.enh + ' · 훈련 LV ' + nx.train + ' · AI 선발 평균 OVR ' + fmt1(nx.avg) + ' (' + fmtAb(nx.min) + '~' + fmtAb(nx.max) + ') · ' + nx.rankInfo.games + '경기</p>';
+    h += '<p class="hint">AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. 랭크가 높을수록 성급 · 강화 · 훈련 · OVR이 함께 오릅니다.</p></section>';
+    return h;
+  }
+
   function leagueHTML() {
     var st = computeStandings();
     var myRow = st[0], i;
     for (i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRow = st[i];
     var round = save.league.round;
+    var total = seasonTotal();
     var h = '';
-    h += '<section class="page-head"><h1>리그</h1><p class="page-sub">시즌 ' + save.seasonNo + ' 정규리그 · <b>' + round + ' / ' + TOTAL_ROUNDS + '</b> 라운드 · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
-    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(round / TOTAL_ROUNDS * 100) + '%"></span></div>';
+    h += '<section class="page-head"><h1>리그 <span class="rank-badge sm">' + esc(curRankInfo().name) + '</span></h1><p class="page-sub">시즌 ' + save.seasonNo + ' 정규리그 · <b>' + round + ' / ' + total + '</b> 라운드 · 내 팀 <b>' + myRow.rank + '위</b> (' + myRow.w + '승 ' + myRow.l + '패)</p></section>';
+    h += '<div class="gauge lg-gauge"><span class="gauge-fill" style="width:' + Math.round(round / total * 100) + '%"></span></div>';
+    h += rankLadderHTML();
+    h += aiDifficultyHTML();
 
     if (save.league.done) {
       var ch = teamByCode(save.league.champion);
       var mine = save.league.champion === save.teamCode;
+      var pr = save.league.prize || {};
+      var playedRank = rankOf(pr.rankBefore !== undefined ? pr.rankBefore : curRank());
       h += '<section class="panel champion-panel' + (mine ? ' mine' : '') + '">'
         + '<div class="champ-trophy">🏆</div>'
-        + '<h2 class="champ-title">시즌 ' + save.seasonNo + ' 우승 — ' + esc(ch ? ch.name : '') + '</h2>'
-        + '<p class="champ-sub">' + (mine ? '🎉 우리 팀이 우승했습니다! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)') + '</p>'
+        + '<h2 class="champ-title">시즌 ' + save.seasonNo + ' ' + esc(playedRank.name) + ' 우승 — ' + esc(ch ? ch.name : '') + '</h2>'
+        + '<p class="champ-sub">' + (mine ? '🎉 우리 팀이 우승했습니다! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 (' + myRow.w + '승 ' + myRow.l + '패)') + (pr.promoted ? '<br>⬆️ 승격! <b>' + esc(curRankInfo().name) + '</b>로 올라갔습니다.' : '') + '</p>'
+        + ((save.res.fiveStarTicket || 0) > 0 && pr.fiveStarTicket ? '<button type="button" class="btn btn-gold btn-lg btn-block mt8" data-act="use-five-star">⭐ 5성 선수 선택 →</button>' : '')
         + '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="season-detail">시상 결과 보기</button>'
         + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div>'
         + '</section>';
@@ -2238,7 +2432,7 @@
   function eventHTML() {
     var team = teamByCode(save.teamCode);
     var h = '';
-    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">가이드 미션 · 개막 이벤트 · 보유 티켓</p></section>';
+    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">가이드 미션 · 시즌 보상 · 보유 티켓</p></section>';
 
     // ---- 가이드 미션
     var gProg = guideProgress();
@@ -2262,26 +2456,31 @@
 
     // ---- 보유 티켓
     h += '<section class="panel ticket-panel"><div class="sec-head"><h2>🎟 보유 티켓 · 선택권</h2></div><div class="ticket-grid">'
+      + ticketCellHTML('fiveStarTicket', '⭐', '5성 선수 선택권', '루키 3리그 우승 보상 — 6인 중 1명 → 라이브 ★5', 'use-five-star')
       + ticketCellHTML('scoutTicket', '🎫', '스카우트권', '라이브 스카우트 1회 무료', 'use-scout-ticket')
       + ticketCellHTML('posPick', '🔁', '포지션 선택권', 'G/F/C 선택 → 전체 31시즌 1장', 'use-pos-pick')
       + ticketCellHTML('playerPick', '🔍', '선수 선택 영입권', '26–27 선수 5명 중 1명 → ★4', 'use-player-pick')
       + ticketCellHTML('best5Pack', '🏅', 'BEST5 선택팩', '우리 팀 역대 BEST5 1인', 'use-best5-pack')
       + '</div></section>';
 
-    // 개막 5성 선택
-    var claimed = save.event.openingClaimed;
-    var picked = claimed && save.event.openingPick ? livePlayer(save.event.openingPick) : null;
-    h += '<section class="event-hero' + (claimed ? ' done' : '') + '">'
-      + '<span class="ev-kicker">🎉 개막 이벤트</span>'
-      + '<h2 class="ev-title">개막 5성 선택 — 6인 중 1명</h2>'
-      + '<p class="ev-desc">패리스 배스 · 루이스 킹 · 자밀 워니 · 케렘 칸터 · 아셈 마레이 · 케베 알루마<br>6명 중 1명을 <b>라이브 ★5</b> 카드로 영입하세요!</p>';
-    if (claimed && picked) {
+    // 루키 3리그 우승 보상 — 5성 선수 선택권 (v1.1.0)
+    var fsTickets = save.res.fiveStarTicket || 0;
+    var legacyClaimed = save.event.openingClaimed;
+    var legacyPicked = legacyClaimed && save.event.openingPick ? livePlayer(save.event.openingPick) : null;
+    h += '<section class="event-hero' + (fsTickets > 0 ? '' : ' done') + '">'
+      + '<span class="ev-kicker">🏆 루키 3리그 우승 보상</span>'
+      + '<h2 class="ev-title">5성 선수 선택권 — 6인 중 1명</h2>'
+      + '<p class="ev-desc">패리스 배스 · 루이스 킹 · 자밀 워니 · 케렘 칸터 · 아셈 마레이 · 케베 알루마<br><b>루키 3리그에서 우승</b>하면 6인 중 1명을 <b>라이브 ★5</b> 카드로 영입하는 티켓을 받습니다.</p>';
+    if (fsTickets > 0) {
+      h += '<div class="ev-done">⭐ 보유 중: <b>5성 선수 선택권 ×' + fsTickets + '</b></div>'
+        + '<button type="button" class="btn btn-gold btn-lg btn-block mt8" data-act="use-five-star">⭐ 5성 선수 선택 →</button>';
+    } else if (legacyClaimed && legacyPicked) {
       var pc = null;
-      for (var i = save.roster.length - 1; i >= 0; i--) { if (save.roster[i].id === picked.id && save.roster[i].type === 'live' && save.roster[i].star === 5) { pc = save.roster[i]; break; } }
-      h += '<div class="ev-done">✅ 획득 완료: <b>' + esc(picked.name) + '</b> 라이브 ★5' + (pc ? ' (OVR ' + cardCalc(pc).ovr + ')' : '') + '</div>';
+      for (var i = save.roster.length - 1; i >= 0; i--) { if (save.roster[i].id === legacyPicked.id && save.roster[i].type === 'live' && save.roster[i].star === 5) { pc = save.roster[i]; break; } }
+      h += '<div class="ev-done">✅ 개막 5성 선택으로 획득: <b>' + esc(legacyPicked.name) + '</b> 라이브 ★5' + (pc ? ' (OVR ' + cardCalc(pc).ovr + ')' : '') + '</div>';
       if (pc) h += '<div class="ev-mini">' + cardShellHTML(pc, cardCalc(pc), undefined, {}) + '</div>';
     } else {
-      h += '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="event-claim">받으러 가기 →</button>';
+      h += '<div class="ev-done dim">아직 5성 선수 선택권이 없습니다 — 루키 3리그 우승에 도전하세요!</div>';
     }
     h += '</section>';
 
@@ -2295,7 +2494,7 @@
       var r = rows[j]; var p = r[2] ? livePlayer(r[2]) : null;
       h += '<div class="stage-done-row' + (p ? ' done' : '') + '"><span class="sdr-ico">' + r[0] + '</span><span class="sdr-main"><b>' + r[1] + '</b><small>' + (p ? esc(p.name) + ' · ' + r[3] : '아직 선택하지 않았습니다') + '</small></span><span class="sdr-state">' + (p ? '완료' : '대기') + '</span></div>';
     }
-    h += '<div class="stage-done-row' + (save.event.openingClaimed ? ' done' : '') + '"><span class="sdr-ico">🎉</span><span class="sdr-main"><b>개막 5성 선택</b><small>' + (picked ? esc(picked.name) + ' · 라이브 ★5' : '6인 중 1명 선택') + '</small></span><span class="sdr-state">' + (save.event.openingClaimed ? '완료' : '대기') + '</span></div>';
+    h += '<div class="stage-done-row done"><span class="sdr-ico">🪜</span><span class="sdr-main"><b>현재 리그 랭크</b><small>' + esc(curRankInfo().name) + ' · 이번 시즌 ' + seasonTotal() + '라운드</small></span><span class="sdr-state">진행</span></div>';
     h += '</section>';
 
     // 준비 중
@@ -2337,8 +2536,10 @@
       + '<div class="res-line"><span>🔁 포지션 선택권</span><b>' + (r.posPick || 0) + '장</b><small>G/F/C 선택 → 전체 31시즌에서 1장</small></div>'
       + '<div class="res-line"><span>🔍 선수 선택 영입권</span><b>' + (r.playerPick || 0) + '장</b><small>2026–27 선수 5명 중 1명 → 라이브 ★4</small></div>'
       + '<div class="res-line"><span>🏅 BEST5 선택팩</span><b>' + (r.best5Pack || 0) + '장</b><small>그 팀 역대 BEST5 수상자 1인 → BEST5 ★5</small></div>'
+      + '<div class="res-line"><span>⭐ 5성 선수 선택권</span><b>' + (r.fiveStarTicket || 0) + '장</b><small>루키 3리그 우승 보상 — 6인 중 1명 → 라이브 ★5</small></div>'
       + '</div>';
     h += '<div class="res-block"><h3>티켓 사용</h3><div class="ticket-use">'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="use-five-star"' + ((r.fiveStarTicket || 0) > 0 ? '' : ' disabled') + '>⭐ 5성 선수 선택권 사용</button>'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="use-scout-ticket"' + ((r.scoutTicket || 0) > 0 ? '' : ' disabled') + '>🎫 스카우트권 사용</button>'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="use-pos-pick"' + ((r.posPick || 0) > 0 ? '' : ' disabled') + '>🔁 포지션 선택권 사용</button>'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="use-player-pick"' + ((r.playerPick || 0) > 0 ? '' : ' disabled') + '>🔍 선수 선택 영입권 사용</button>'
@@ -2351,7 +2552,7 @@
   function helpHTML() {
     var h = '';
     h += '<div class="help">';
-    h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 72라운드 정규리그를 치러 우승을 노립니다. 내 팀 전력 = <b>선발 5인 평균 OVR(소수 1자리) + 세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
+    h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 <b>24단계 리그 랭크</b>(루키 3리그 → 월드챔피언십 1리그)를 치러 최고 랭크 정상을 노립니다. 시즌 <b>우승(1위)하면 다음 랭크로 승격</b>, 우승 외에는 같은 랭크 유지(강등 없음)입니다. 내 팀 전력 = <b>선발 5인 평균 OVR(소수 1자리) + 세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
     h += '<h3>👥 라인업</h3><p><b>라인업</b> 탭에서 선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> — 을 직접 고릅니다. 자리를 누르면 그 포지션의 내 카드 목록(OVR 순)이 열리고, 다른 자리에 있던 선수를 고르면 두 자리가 서로 바뀝니다(스왑). <b>⚡ 자동 편성</b>은 포지션별 최고 OVR로 한 번에 채웁니다. 선발 카드에는 <b>선발</b> 배지가 붙고, 선택은 저장됩니다.<br><small class="dim">선수단에 그 포지션 카드가 하나도 없으면(예: 2026–27 DB는 센터 카드 없음) 그 자리만 아무 포지션이나 넣을 수 있습니다.</small></p>';
     h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
     h += '<h3>🎴 카드 종류 6종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
@@ -2368,7 +2569,9 @@
     h += '<h3>🔓 한계 돌파</h3><p>최대 강화(+5)에 도달하면 같은 선수 카드 또는 <b>한계 돌파 카드</b>(2,000 EXP)로 경험치를 채워 최대 강화 +1 (최대 +10). 요구 경험치: ★1 200 / ★2 400 / ★3 1,000 / ★4 2,000 / ★5 3,000, 단 9→10 구간은 2배(★5 기준 6,000). 같은 선수 카드 재료는 그 카드의 ★ 경험치 (★1 200 … ★5 3,000).</p>';
     h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타)는 성급 고정으로 승급 불가.</p>';
     h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩500만 / 10회 ₩4,000만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩500만 / 10회 ₩4,000만 — 30개 시즌 중 선택(또는 무작위), 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>BEST5</b> 1회 ₩1,500만 / 10회 ₩1억 3,500만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
-    h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 72라운드(라운드당 5경기, 팀당 72경기, 각 상대 8경기 4홈 4원). AI 팀도 <b>선발 5인 평균 OVR + 세트덱 15</b>로 전력을 계산하고, 매 시즌 +3% 성장합니다. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀). 시즌 종료: 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2, 4위 이내 ₩2,000만 · P 8,000, 그 외 ₩800만 · P 3,000 · 한계카드 1.</p>';
+    h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
+    h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭에서 현재·다음 랭크 난이도를 확인하세요.</p>';
+    h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 · 라운드당 5경기 · 팀당 라운드 수만큼 경기. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀).<br>시즌 종료 보상 — <b>랭크가 높을수록 커집니다</b>: 루키 3리그 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2 · 훈련/강화 카드(2★5·3★1) / 월드챔피언십 1리그 우승 ₩1억 750만 · P 43,000 · 돌파권 4 · 한계카드 6 · 재분배권 4 · 훈련/강화 카드(2★28·3★8·4★3). 2~4위·5위 이하도 랭크에 따라 같은 비율로 커집니다.<br><b>루키 3리그 우승 시 ⭐ 5성 선수 선택권 ×1</b> — 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 라이브 ★5로 영입(홈·이벤트 탭에서 사용).</p>';
     h += '</div>';
     return h;
   }
@@ -2411,16 +2614,16 @@
   function stageModalHTML(stage) {
     var team = teamByCode(save.teamCode);
     var i;
-    if (stage === 'foreign' || stage === 'domestic' || stage === 'opening') {
-      var isF = stage === 'foreign', isD = stage === 'domestic', isO = stage === 'opening';
-      var ids = isF ? team.foreign : (isD ? team.domesticTop3 : DATA.eventFiveIds);
-      var type = isO ? 'live' : 'impact';
-      var star = isO ? 5 : 4;
-      var step = isF ? 'STEP 1 / 4' : (isD ? 'STEP 2 / 4' : 'STEP 4 / 4');
-      var title = isF ? '🤝 외국인 선수 영입' : (isD ? '🇰🇷 국내 선수 영입' : '🎉 개막 5성 선택 이벤트');
-      var sub = isF ? '외국인 1명을 영입하세요 (임팩트 4성)' : (isD ? '국내 1명을 영입하세요 (임팩트 4성)' : '6인 중 1명 — 라이브 ★5 카드로 영입!');
+    if (stage === 'foreign' || stage === 'domestic') {
+      var isF = stage === 'foreign', isD = stage === 'domestic';
+      var ids = isF ? team.foreign : team.domesticTop3;
+      var type = 'impact';
+      var star = 4;
+      var step = isF ? 'STEP 1 / 3' : 'STEP 2 / 3';
+      var title = isF ? '🤝 외국인 선수 영입' : '🇰🇷 국내 선수 영입';
+      var sub = isF ? '외국인 1명을 영입하세요 (임팩트 4성)' : '국내 1명을 영입하세요 (임팩트 4성)';
       var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">' + step + '</span><h2 class="sheet-title">' + title + '</h2><p class="stage-sub">' + sub + '</p></div></div>';
-      h += '<div class="sheet-body"><div class="pick-grid' + (isO ? ' cols3' : '') + '">';
+      h += '<div class="sheet-body"><div class="pick-grid">';
       for (i = 0; i < ids.length; i++) {
         var p = livePlayer(ids[i]);
         if (!p) continue;
@@ -2430,18 +2633,18 @@
         h += '<div class="pick-item">'
           + cardShellHTML(def, calc, 'data-act="stage-pick" data-id="' + p.id + '"', { cls: 'pcard-big' })
           + '<div class="pick-stat">' + esc(statLine) + '</div>'
-          + '<button type="button" class="btn btn-primary btn-sm pick-btn" data-act="stage-pick" data-id="' + p.id + '">' + (isO ? '선택' : '영입') + '</button>'
+          + '<button type="button" class="btn btn-primary btn-sm pick-btn" data-act="stage-pick" data-id="' + p.id + '">영입</button>'
           + '</div>';
       }
-      h += '</div><p class="hint center">' + (isO ? '선택은 1회만 가능합니다.' : '한 번 선택하면 변경할 수 없습니다.') + '</p></div>';
+      h += '</div><p class="hint center">한 번 선택하면 변경할 수 없습니다.</p></div>';
       return { html: h, wide: true };
     }
     if (stage === 'gift') {
       var cards = save.roster.slice();
-      var h2 = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">STEP 3 / 4</span><h2 class="sheet-title">🎁 선수단 지급 완료</h2><p class="stage-sub">' + esc(team.name) + ' 선수 ' + cards.length + '명이 선수단에 합류했습니다 — 라이브 ★1 전원 + 임팩트 ★4 2장</p></div></div>';
+      var h2 = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">STEP 3 / 3</span><h2 class="sheet-title">🎁 선수단 지급 완료</h2><p class="stage-sub">' + esc(team.name) + ' 선수 ' + cards.length + '명이 선수단에 합류했습니다 — 라이브 ★1 전원 + 임팩트 ★4 2장</p></div></div>';
       h2 += '<div class="sheet-body"><div class="card-grid gift-grid">';
       for (i = 0; i < cards.length; i++) h2 += cardForRosterHTML(cards[i], 1);
-      h2 += '</div><div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="stage-next">다음: 개막 5성 선택 이벤트 →</button></div></div>';
+      h2 += '</div><div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="stage-next">감독실로 →</button></div></div>';
       return { html: h2, wide: true };
     }
     return { html: sheetWrap('이벤트', '<div class="notice">알 수 없는 단계입니다.</div>') };
@@ -2512,28 +2715,41 @@
     var mine = save.league.champion === save.teamCode;
     var myRow = st[0];
     for (var i = 0; i < st.length; i++) if (st[i].code === save.teamCode) myRow = st[i];
-    var prize = save.league.prize || { rank: myRow.rank, champion: champ.code, cash: 0, pt: 0, tbreak: 0, limitCard: 0, reroll: 0 };
+    var prize = save.league.prize || { rank: myRow.rank, champion: champ.code, cash: 0, pt: 0, tbreak: 0, limitCard: 0, reroll: 0, tc: [0, 0, 0, 0, 0, 0], hc: [0, 0, 0, 0, 0, 0] };
+    var playedRank = rankOf(prize.rankBefore !== undefined ? prize.rankBefore : curRank());
+    var afterRank = rankOf(prize.rankAfter !== undefined ? prize.rankAfter : curRank());
     var h = '';
     h += '<div class="season-hero' + (mine ? ' mine' : '') + '">'
       + '<div class="season-trophy">🏆</div>'
-      + '<h2 class="season-title">시즌 ' + save.seasonNo + ' 정규리그 우승</h2>'
+      + '<h2 class="season-title">시즌 ' + save.seasonNo + ' · ' + esc(playedRank.name) + ' 정규리그 우승</h2>'
       + '<div class="season-champ">' + esc(champ.name) + '</div>'
       + '<p class="season-sub">' + (mine ? '🎉 우리 팀 우승! 감독 ' + esc(save.manager) + '의 지도력!' : '우리 팀 최종 ' + myRow.rank + '위 · ' + myRow.w + '승 ' + myRow.l + '패 (승률 ' + pctStr(myRow.pct) + ')') + '</p>'
       + '</div>';
+    // 랭크 승격 / 유지
+    if (mine && prize.promoted) h += '<div class="promo-box up">⬆️ <b>승격!</b> ' + esc(playedRank.name) + ' → <b>' + esc(afterRank.name) + '</b> — 다음 시즌은 ' + afterRank.games + '라운드!</div>';
+    else if (mine && playedRank.idx === RANKS.length - 1) h += '<div class="promo-box max">🏆 <b>최고 랭크 ' + esc(playedRank.name) + ' 우승!</b> 최고 랭크를 유지하며 재도전합니다.</div>';
+    else if (mine) h += '<div class="promo-box hold"><b>' + esc(afterRank.name) + '</b> 유지 — 다음 시즌도 같은 랭크에 도전합니다.</div>';
+    else h += '<div class="promo-box hold">' + esc(playedRank.name) + ' 유지 — 우승하면 다음 랭크로 승격합니다.</div>';
+    if (prize.fiveStarTicket) h += '<div class="promo-box ticket">⭐ <b>루키 3리그 우승 보상 — 5성 선수 선택권 ×1</b> 획득! 6인 중 1명을 라이브 ★5로 영입하세요.</div>';
+
     h += '<h3 class="tp-sec">최종 순위</h3><div class="final-list">';
     for (i = 0; i < st.length; i++) {
       var r = st[i];
       h += '<div class="final-row' + (r.code === save.teamCode ? ' mine' : '') + '"><span class="fr-rank">' + r.rank + '</span><span class="fr-name">' + esc(r.name) + '</span><span class="fr-rec">' + r.w + '승 ' + r.l + '패</span><span class="fr-pct">' + pctStr(r.pct) + '</span></div>';
     }
     h += '</div>';
-    h += '<h3 class="tp-sec">시즌 보상</h3><div class="reward-grid">'
+    h += '<h3 class="tp-sec">시즌 보상 <small>' + esc(playedRank.name) + ' 기준</small></h3><div class="reward-grid">'
       + '<span class="reward-chip"><i>₩</i>+' + fmtCash(prize.cash) + '</span>'
       + '<span class="reward-chip"><i>P</i>+' + fmtInt(prize.pt) + '</span>'
+      + (prize.tc ? '<span class="reward-chip"><i>🎴</i>훈련 ' + cardPackText(prize.tc) + '</span>' : '')
+      + (prize.hc ? '<span class="reward-chip"><i>⚒</i>강화 ' + cardPackText(prize.hc) + '</span>' : '')
       + (prize.tbreak ? '<span class="reward-chip rare"><i>🎫</i>훈련 돌파권 ×' + prize.tbreak + '</span>' : '')
       + (prize.limitCard ? '<span class="reward-chip rare"><i>💎</i>한계 돌파 카드 ×' + prize.limitCard + '</span>' : '')
       + (prize.reroll ? '<span class="reward-chip rare"><i>🔄</i>재분배권 ×' + prize.reroll + '</span>' : '')
+      + (prize.fiveStarTicket ? '<span class="reward-chip rare"><i>⭐</i>5성 선수 선택권 ×' + prize.fiveStarTicket + '</span>' : '')
       + '</div>';
-    h += '<div class="btn-row"><button type="button" class="btn btn-ghost btn-lg" data-act="modal-close">닫기</button>'
+    h += '<div class="btn-row">' + (prize.fiveStarTicket ? '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="use-five-star">⭐ 5성 선수 선택 →</button>' : '')
+      + '<button type="button" class="btn btn-ghost btn-lg" data-act="modal-close">닫기</button>'
       + '<button type="button" class="btn btn-primary btn-lg" data-act="new-season">새 시즌 시작 →</button></div>';
     return sheetWrap('🏆 시즌 ' + save.seasonNo + ' 시상식', h);
   }
@@ -2602,6 +2818,24 @@
     return h;
   }
 
+  // ⭐ 5성 선수 선택권 (v1.1.0 — 루키 3리그 우승 보상): 6인 중 1명 → 라이브 ★5
+  function fiveStarPickHTML() {
+    var ids = DATA.eventFiveIds;
+    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">⭐ 5성 선수 선택권</span><h2 class="sheet-title">5성 선수 1명을 고르세요</h2><p class="stage-sub">6인 중 1명 — 라이브 ★5 카드로 영입!</p></div><button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body"><div class="pick-grid cols3">';
+    for (var i = 0; i < ids.length; i++) {
+      var p = livePlayer(ids[i]);
+      if (!p) continue;
+      var def = makePreview(p.id, DATA.liveKey, 'live', 5);
+      var calc = cardCalc(def);
+      h += '<div class="pick-item">' + cardShellHTML(def, calc, 'data-act="five-star-pick-go" data-id="' + p.id + '"', { cls: 'pcard-big' })
+        + '<div class="pick-stat">26–27 ' + p.pts.toFixed(1) + '점 · ' + p.reb.toFixed(1) + '리바 · ' + p.ast.toFixed(1) + '어시</div>'
+        + '<button type="button" class="btn btn-primary btn-sm pick-btn" data-act="five-star-pick-go" data-id="' + p.id + '">선택</button></div>';
+    }
+    h += '</div><p class="hint center">한 명을 고르면 5성 선수 선택권 1장이 사용됩니다.</p></div>';
+    return h;
+  }
+
   function ticketResultHTML(m) {
     var c = findCard(m.uid);
     if (!c) return sheetWrap('결과', '<div class="notice">카드를 찾을 수 없습니다.</div>');
@@ -2628,6 +2862,7 @@
     else if (m.kind === 'posPick') { inner = posPickHTML(); }
     else if (m.kind === 'playerPick') { inner = playerPickHTML(m); cls += ' sheet-wide'; }
     else if (m.kind === 'best5Pick') { inner = best5PickHTML(); cls += ' sheet-wide'; }
+    else if (m.kind === 'fiveStarPick') { inner = fiveStarPickHTML(); cls += ' sheet-wide'; }
     else if (m.kind === 'ticketResult') { inner = ticketResultHTML(m); cls += ' sheet-narrow'; }
     else { inner = sheetWrap('알림', '<div class="notice">표시할 내용이 없습니다.</div>'); }
     return '<div class="modal-overlay" id="modalOverlay"><div class="' + cls + '">' + inner + '</div></div>';
@@ -2952,12 +3187,10 @@
   function stagePick(stage, id) {
     var p = livePlayer(id);
     if (!p) { toast('선수를 찾을 수 없습니다.', 'warn'); return; }
-    var isO = stage === 'opening';
-    var title = isO ? '라이브 ★5 영입' : '임팩트 ★4 영입';
-    var text = (isO ? '개막 5성 선택: ' : '') + p.name + ' 선수를 ' + title + ' 카드로 영입할까요?';
-    var html = '<b>' + esc(p.name) + '</b> (' + esc(p.teamName) + ' · ' + p.pos + ' · 26–27 OVR ' + p.ovr + ')<br>' + esc(title) + (isO ? ' — 한 번 선택하면 변경할 수 없습니다.' : ' — 한 번 선택하면 변경할 수 없습니다.');
+    var text = p.name + ' 선수를 임팩트 ★4 카드로 영입할까요?';
+    var html = '<b>' + esc(p.name) + '</b> (' + esc(p.teamName) + ' · ' + p.pos + ' · 26–27 OVR ' + p.ovr + ')<br>' + esc('임팩트 ★4 영입') + ' — 한 번 선택하면 변경할 수 없습니다.';
     confirmAction({
-      title: text, html: html, okLabel: isO ? '영입하기' : '영입', cancelLabel: '다시 고르기',
+      title: text, html: html, okLabel: '영입', cancelLabel: '다시 고르기',
       onOk: function () { executeStagePick(stage, id); }
     });
   }
@@ -2979,17 +3212,21 @@
       saveGame(); renderHeader(); render(true);
       toast('🎉 ' + p.name + ' — 임팩트 ★4 영입!', 'ok');
       openStage('gift');
-    } else if (stage === 'opening') {
-      if (save.event.openingClaimed) { toast('이미 받은 이벤트입니다.', 'warn'); closeModal(); return; }
-      var added = addCard(id, DATA.liveKey, 'live', 5);
-      save.event.openingClaimed = true;
-      save.event.openingPick = id;
-      save.event.giftSeen = true;
-      saveGame(); renderHeader(); render(true);
-      toast('🎉 ' + p.name + ' — 라이브 ★5 영입!', 'ok');
-      ui.modal = { kind: 'pickDone', uid: added.card.uid };
-      renderModal();
     }
+  }
+
+  // ⭐ 5성 선수 선택권 사용: 6인 중 1명 → 라이브 ★5 카드 선수단 합류
+  function executeFiveStarPick(id) {
+    var p = livePlayer(id);
+    if (!p) { toast('선수를 찾을 수 없습니다.', 'warn'); return null; }
+    if (!save || (save.res.fiveStarTicket || 0) <= 0) { toast('5성 선수 선택권이 없습니다.', 'warn'); return null; }
+    save.res.fiveStarTicket -= 1;
+    var added = addCard(id, DATA.liveKey, 'live', 5);
+    saveGame(); renderHeader(); render(true);
+    toast('⭐ ' + p.name + ' — 라이브 ★5 영입!', 'ok');
+    ui.modal = { kind: 'ticketResult', uid: added.card.uid, title: '⭐ 5성 선수 선택권 결과', isNew: added.isNew, note: '루키 3리그 우승 보상으로 영입한 라이브 ★5 카드입니다.' };
+    renderModal();
+    return added;
   }
 
   /* ---------------------------------------------------------------
@@ -3368,16 +3605,32 @@
     if (act === 'new-season') { doNewSeason(); return; }
 
     // ---- 이벤트
-    if (act === 'event-claim') {
-      if (save.event.openingClaimed) { toast('이미 받은 이벤트입니다.', 'warn'); return; }
-      openStage('opening');
+    if (act === 'use-five-star') {
+      if ((save.res.fiveStarTicket || 0) <= 0) { toast('5성 선수 선택권이 없습니다.', 'warn'); return; }
+      ui.modal = { kind: 'fiveStarPick' }; renderModal();
+      return;
+    }
+    if (act === 'five-star-pick-go') {
+      if ((save.res.fiveStarTicket || 0) <= 0) { toast('5성 선수 선택권이 없습니다.', 'warn'); return; }
+      var fsId = node.getAttribute('data-id');
+      var fsP = livePlayer(fsId);
+      if (!fsP) { toast('선수를 찾을 수 없습니다.', 'warn'); return; }
+      confirmAction({
+        title: '5성 선수 선택: ' + fsP.name,
+        html: '<b>' + esc(fsP.name) + '</b> (' + esc(fsP.teamName) + ' · ' + fsP.pos + ' · 26–27 OVR ' + fsP.ovr + ')<br>라이브 ★5 카드로 영입 — 한 번 선택하면 변경할 수 없습니다.',
+        okLabel: '영입하기', cancelLabel: '다시 고르기',
+        onOk: function () { executeFiveStarPick(fsId); }
+      });
       return;
     }
     if (act === 'stage-pick') { stagePick(ui.modal && ui.modal.stage, node.getAttribute('data-id')); return; }
     if (act === 'stage-next') {
       save.event.giftSeen = true;
       saveGame();
-      openStage('opening');
+      closeModal();
+      ui.tab = 'home';
+      render();
+      toast('🏀 ' + teamName(save.teamCode) + ' 감독실 입장! 루키 3리그 첫 시즌을 시작하세요.', 'ok');
       return;
     }
   }
@@ -3422,6 +3675,8 @@
     if (save) {
       if (!save.event.foreignPick) openStage('foreign');
       else if (!save.event.domesticPick) openStage('domestic');
+      // v1.1.0: 진행 라운드가 새 랭크 경기수 이상이면(예: v1.0.1 72라운드 저장) 시즌 종료 처리
+      else if (!save.league.done && save.league.round >= seasonTotal()) finishSeasonIfNeeded();
     }
   }
 
@@ -3467,7 +3722,28 @@
       teamPowerFor: teamPowerFor,
       aiBasePower: aiBasePower,
       aiPower: aiPower,
+      aiPotAvg: aiPotAvg,
+      aiStarterAvgFor: aiStarterAvgFor,
       aiStartingFive: aiStartingFive,
+      RANKS: RANKS,
+      RANK_WORDS: RANK_WORDS,
+      RANK_GAMES: RANK_GAMES,
+      rankOf: rankOf,
+      curRank: curRank,
+      curRankInfo: curRankInfo,
+      rankGamesFor: rankGamesFor,
+      seasonTotal: seasonTotal,
+      aiStarOf: aiStarOf,
+      aiStarCoef: aiStarCoef,
+      aiEnhOf: aiEnhOf,
+      aiTrainOf: aiTrainOf,
+      aiDifficulty: aiDifficulty,
+      rankDifficultySummary: rankDifficultySummary,
+      seasonPrizeFor: seasonPrizeFor,
+      executeFiveStarPick: executeFiveStarPick,
+      fiveStarPickHTML: fiveStarPickHTML,
+      rankLadderHTML: rankLadderHTML,
+      aiDifficultyHTML: aiDifficultyHTML,
       leagueAvgPower: leagueAvgPower,
       leaguePowers: leaguePowers,
       winProb: winProb,
@@ -3524,7 +3800,8 @@
         ENH_FAIL_BONUS: ENH_FAIL_BONUS, ENH_FAIL_CAP: ENH_FAIL_CAP, ENH_CRIT_BASE: ENH_CRIT_BASE, ENH_CRIT_DUP: ENH_CRIT_DUP,
         TYPE_SPEC: TYPE_SPEC, SET_POINT: SET_POINT, SCOUT: SCOUT, REWARD: REWARD, LIMIT_CARD_EXP: LIMIT_CARD_EXP,
         ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS,
-        LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE
+        LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE,
+        AI_POT_MULT: AI_POT_MULT, AI_ENH_OVR: AI_ENH_OVR, AI_TRAIN_OVR: AI_TRAIN_OVR
       }
     }
   };
