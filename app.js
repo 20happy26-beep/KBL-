@@ -1,7 +1,7 @@
 /* =====================================================================
-   KBL 경영 — v1.1.1
+   KBL 경영 — v1.2.0.1
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
-   데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json
+   데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
    ===================================================================== */
 (function (global) {
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.1.2.1';
+  var VERSION = 'v1.2.0.1';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -84,6 +84,23 @@
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
     {
+      version: 'v1.2.0.1', date: '2026-12-28', title: '과거 시즌 선수 사진 추가',
+      items: [
+        '🖼️ <b>과거 시즌 카드까지 선수 사진</b> — 이제 카드의 <b>선수 id</b>로 KBL 공식 사진 URL(<code>https://kbl.or.kr/files/kbl/players-photo/{id}.png</code>)을 불러옵니다. 2026–27 명단에 없는 은퇴·과거 선수(김주성 · 양동근 · 문태종 · 라건아 등)도 카드에 얼굴이 나옵니다.',
+        '사진이 없는 선수(404)는 기존처럼 <b>실루엣</b>으로 자동 대체됩니다. 카드 종류·시즌 구분 없이 모든 카드에 적용됩니다. — 시즌 데이터 고유 선수 id <b>1,085명 전원 200 OK</b> 확인.'
+      ]
+    },
+    {
+      version: 'v1.2.0', date: '2026-12-28', title: '국대 카드 ★5 · 주간/월간 패스 · 시즌 스카우트 무작위 · 스카우트 가격 인상',
+      items: [
+        '🇰🇷 <b>국대 카드(★5) 추가</b> — 실제 국가대표(태극마크) 선발 이력이 있는 38명(2014 인천 금메달 · 2019 월드컵 · 2022 아시안컵 · 2023 항저우 AG · 2024 파리 올림픽 사전예선 · 2025 아시안컵 · 2026 아이치·나고야 AG 금메달)을 각자의 <b>베스트 시즌 기록</b> 기준으로 국대 ★5 카드로 만들었습니다. 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 +5까지 하락 없음 · 승급 불가.',
+        '🎯 <b>🇰🇷 국대 스카우트</b> 추가 — 국대 풀 38명 중 1장(전원 ★5). 1회 ₩3,000만 / 10회 ₩2억 7,000만.',
+        '📅 <b>시즌 스카우트 연도 선택 제거</b> — 누르면 30개 시즌 중 무작위(균등)로 뽑습니다. 등급 확률(★5 8% · ★4 27% · ★3 65%)은 유지.',
+        '🎫 <b>주간·월간 패스</b> (이벤트 탭) — 게임 <b>자금</b>으로 구매. 주간 패스 ₩2,000만(7일) / 월간 패스 ₩8,000만(30일). 구매 즉시 보상 + 기간 동안 <b>매일 1회</b> 일일 보상, 남은 일수 D-N과 오늘 수령 여부 표시, 기간 종료 후 재구매 가능. 실제 날짜 기준(localStorage에 만료 시각 저장).',
+        '💰 <b>스카우트 가격 인상</b> — 라이브·시즌 1회 ₩800만 / 10회 ₩6,400만, BEST5 1회 ₩2,500만 / 10회 ₩2억 2,000만. 도움말·확률표 가격 문구도 갱신.'
+      ]
+    },
+    {
       version: 'v1.1.2.1', date: '2026-12-28', title: '주요 선수 라이브 ★1 카드 중복 지급 제거',
       items: [
         '🎁 시작 시 임팩트 ★4로 영입한 주요 선수(외국인 1명 · 국내 1명)의 <b>라이브 ★1 카드 중복 지급을 없앴습니다</b> — 그 두 선수는 임팩트 ★4 카드 1장만 받습니다.',
@@ -146,24 +163,67 @@
     }
   ];
 
-  // 카드 종류 6종
+  // 카드 종류 7종 (v1.2.0: 국대 추가)
   var TYPE_SPEC = {
     live: { key: 'live', name: '라이브', coef: 1.00, train: 'star', protect: 99, fixedStar: 0, promote: true },
     season: { key: 'season', name: '시즌', coef: 1.00, train: 'star', protect: 5, fixedStar: 0, promote: true },
     impact: { key: 'impact', name: '임팩트', coef: 1.04, train: 8, protect: 7, fixedStar: 4, promote: false },
     signature: { key: 'signature', name: '시그니처', coef: 1.08, train: 15, protect: 5, fixedStar: 5, promote: false },
     best5: { key: 'best5', name: 'BEST5', coef: 1.05, train: 10, protect: 3, fixedStar: 5, promote: false },
-    allstar: { key: 'allstar', name: '올스타', coef: 1.05, train: 10, protect: 99, fixedStar: 5, promote: false }
+    allstar: { key: 'allstar', name: '올스타', coef: 1.05, train: 10, protect: 99, fixedStar: 5, promote: false },
+    national: { key: 'national', name: '🇰🇷 국대', coef: 1.05, train: 10, protect: 5, fixedStar: 5, promote: false }
   };
-  var TYPE_ORDER = ['live', 'season', 'impact', 'allstar', 'best5', 'signature'];
+  var TYPE_ORDER = ['live', 'season', 'impact', 'allstar', 'best5', 'signature', 'national'];
 
-  // 스카우트 설정 (자금 = 원)
+  // 스카우트 설정 (자금 = 원) — v1.2.0 가격 인상 + 국대 스카우트 추가
   var SCOUT = {
-    live: { cost1: 5000000, cost10: 40000000, typeRate: { live: 90, impact: 6, allstar: 3, signature: 1 }, starRate: { 5: 3, 4: 10, 3: 22, 2: 30, 1: 35 } },
-    season: { cost1: 5000000, cost10: 40000000, starRate: { 5: 8, 4: 27, 3: 65 } },
-    best5: { cost1: 15000000, cost10: 135000000 }
+    live: { cost1: 8000000, cost10: 64000000, typeRate: { live: 90, impact: 6, allstar: 3, signature: 1 }, starRate: { 5: 3, 4: 10, 3: 22, 2: 30, 1: 35 } },
+    season: { cost1: 8000000, cost10: 64000000, starRate: { 5: 8, 4: 27, 3: 65 } },
+    best5: { cost1: 25000000, cost10: 220000000 },
+    national: { cost1: 30000000, cost10: 270000000 }
   };
   var SCOUT_SPECIAL_MIN_STAR = 4;     // 특수 카드(임팩트/올스타/시그니처) 풀: 라이브 realStar 4~5 (26명)
+
+  // v1.2.0: 주간·월간 패스 — 게임 자금으로 구매, 실제 날짜 기준으로 기간·일일 수령 관리
+  var PASS_MS_DAY = 24 * 60 * 60 * 1000;
+  function buildMonthlyDaily() {
+    var out = [];
+    for (var d = 1; d <= 30; d++) {
+      var r = { pt: 5000 };
+      if (d === 30) { r.posPick = 1; r.tc = { 4: 1 }; r.hc = { 4: 1 }; }
+      else if (d % 2 === 1) { r.tc = { 2: 2 }; }
+      else { r.hc = { 2: 2 }; }
+      if (d === 7 || d === 14 || d === 21 || d === 28) r.scoutTicket = 1;
+      out.push(r);
+    }
+    return out;
+  }
+  var PASS_DEFS = {
+    weekly: {
+      key: 'weekly', name: '주간 패스', ico: '🎫', days: 7, cost: 20000000,
+      desc: '7일 동안 매일 보상 · 7일차 스카우트권',
+      immediateText: '포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장',
+      immediate: { pt: 5000, tc: { 2: 2 }, hc: { 2: 2 } },
+      dailySummary: '매일 포인트 2,000 + 훈련/강화 카드 · 7일차 스카우트권 1장',
+      daily: [
+        { pt: 2000, tc: { 1: 2 } },
+        { pt: 2000, hc: { 1: 2 } },
+        { pt: 2000, tc: { 2: 1 } },
+        { pt: 2000, hc: { 2: 1 } },
+        { pt: 2000, tc: { 2: 1 } },
+        { pt: 2000, hc: { 2: 2 } },
+        { pt: 2000, scoutTicket: 1 }
+      ]
+    },
+    monthly: {
+      key: 'monthly', name: '월간 패스', ico: '👑', days: 30, cost: 80000000,
+      desc: '30일 동안 매일 보상 · 7·14·21·28일차 스카우트권 · 30일 완주 보너스',
+      immediateText: '포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장',
+      immediate: { pt: 15000, tc: { 3: 2 }, hc: { 3: 2 } },
+      dailySummary: '매일 포인트 5,000 + 훈련/강화 카드 2★ 2장 · 7·14·21·28일차 스카우트권 1장 · 30일차 포지션 선택권 + 4★ 카드',
+      daily: buildMonthlyDaily()
+    }
+  };
 
   // 경기 보상 (승리 / 패배는 정확히 절반)
   var REWARD = {
@@ -314,6 +374,7 @@
     seasons: [], seasonByKey: {}, pastSeasons: [], liveKey: LIVE_KEY_FALLBACK, liveSeason: null,
     liveByStar: [[], [], [], [], [], []], liveRows: [], specialPool: [],
     best5Pool: [], best5BySeason: {}, seasonStarPool: {}, eventFiveIds: [], teamIds: {},
+    nationalPool: [], nationalById: {},
     posPickPool: { G: {}, F: {}, C: {} }
   };
   var SCHEDULE = [];   // 72 라운드 × 5경기
@@ -339,7 +400,7 @@
     }
   }
 
-  function initData(playersJson, teamsJson, seasonsJson, best5Json) {
+  function initData(playersJson, teamsJson, seasonsJson, best5Json, nationalJson) {
     // teams
     DATA.teams = (teamsJson && teamsJson.teams) || [];
     for (var i = 0; i < DATA.teams.length; i++) {
@@ -430,6 +491,21 @@
         list.push(entry);
       }
       DATA.best5BySeason[e.key] = list;
+    }
+    // v1.2.0: 국대 풀 — national.json (실제 국가대표 선발 선수 · 베스트 시즌 행 기준)
+    DATA.nationalPool = [];
+    DATA.nationalById = {};
+    var nats = (nationalJson && nationalJson.players) || [];
+    for (i = 0; i < nats.length; i++) {
+      var ne = nats[i];
+      var nseason = DATA.seasonByKey[ne.seasonKey];
+      if (!nseason) continue;
+      var nrow = nseason.rowsById[String(ne.id)];
+      if (!nrow) continue;
+      if (nrow.name !== ne.name) continue; // 이름까지 일치하는 행만
+      var nentry = { id: nrow.id, name: nrow.name, seasonKey: ne.seasonKey, seasonLabel: nseason.label, note: ne.note || '', row: nrow };
+      DATA.nationalPool.push(nentry);
+      DATA.nationalById[nrow.id] = nentry;
     }
     SCHEDULE = buildSchedule();
   }
@@ -690,6 +766,7 @@
       roster: [], dex: [],
       lineup: [null, null, null, null, null],
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
+      pass: { weekly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' }, monthly: { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' } },
       guide: { claimed: [false, false, false, false, false, false, false, false] },
       league: { round: 0, total: RANK_GAMES[0], results: [], myLog: [], done: false, champion: null, prize: null },
       career: { matches: 0, wins: 0, seasons: 0, scouts: 0 }
@@ -771,6 +848,18 @@
     o.event.giftSeen = !!o.event.giftSeen;
     o.event.openingClaimed = !!o.event.openingClaimed;
     if (o.event.openingPick === undefined) o.event.openingPick = null;
+    // v1.2.0: 주간·월간 패스 상태 (없는 저장은 빈 패스로 초기화)
+    if (!o.pass || typeof o.pass !== 'object') o.pass = {};
+    for (var pk in PASS_DEFS) {
+      if (!Object.prototype.hasOwnProperty.call(PASS_DEFS, pk)) continue;
+      var pp = o.pass[pk];
+      if (!pp || typeof pp !== 'object') pp = {};
+      pp.boughtAt = Math.max(0, Number(pp.boughtAt) || 0);
+      pp.expiresAt = Math.max(0, Number(pp.expiresAt) || 0);
+      pp.claimed = clamp(Math.floor(Number(pp.claimed) || 0), 0, PASS_DEFS[pk].days);
+      pp.lastClaim = typeof pp.lastClaim === 'string' ? pp.lastClaim : '';
+      o.pass[pk] = pp;
+    }
     o.league.round = clamp(Number(o.league.round) || 0, 0, TOTAL_ROUNDS);
     if (!(o.league.total >= 1) || RANK_GAMES.indexOf(Number(o.league.total)) < 0) o.league.total = rankGamesFor(o.rank);
     if (!(o.league.myLog instanceof Array)) o.league.myLog = [];
@@ -1347,13 +1436,11 @@
     if (r2 < tr.impact + tr.allstar) return { id: p.id, seasonKey: DATA.liveKey, type: 'allstar', star: 5 };
     return { id: p.id, seasonKey: DATA.liveKey, type: 'signature', star: 5 };
   }
+  // v1.2.0: 시즌 스카우트 연도 선택 제거 — 매 스카우트마다 과거 30개 시즌 중 무작위(균등)
   function resolveSeasonPick() {
-    var key = ui.seasonPick;
-    if (key === 'random' || !DATA.seasonStarPool[key]) {
-      var past = DATA.pastSeasons;
-      key = past[randInt(past.length)].key;
-    }
-    return key;
+    var past = DATA.pastSeasons;
+    if (!past.length) return DATA.liveKey;
+    return past[randInt(past.length)].key;
   }
   function drawSeason(seasonKey) {
     var r = Math.random() * 100;
@@ -1373,6 +1460,15 @@
     var e = DATA.best5Pool[randInt(DATA.best5Pool.length)];
     return { id: e.id, seasonKey: e.seasonKey, type: 'best5', star: 5 };
   }
+  // v1.2.0: 국대 스카우트 — 국대 풀(모두 ★5) 중 1장, 베스트 시즌 행 기준
+  function drawNational() {
+    if (!DATA.nationalPool.length) return null;
+    var e = DATA.nationalPool[randInt(DATA.nationalPool.length)];
+    return { id: e.id, seasonKey: e.seasonKey, type: 'national', star: 5 };
+  }
+  function scoutModeName(mode) {
+    return mode === 'live' ? '라이브' : (mode === 'season' ? '시즌' : (mode === 'national' ? '국대' : 'BEST5'));
+  }
 
   function actScout(mode, n) {
     var cfg = SCOUT[mode];
@@ -1381,12 +1477,13 @@
     var cost = n >= 10 ? cfg.cost10 : cfg.cost1;
     if (save.res.cash < cost) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(cost) + ')', items: [] };
     if (mode === 'best5' && !DATA.best5Pool.length) return { ok: false, msg: 'BEST5 풀이 비어 있습니다.', items: [] };
+    if (mode === 'national' && !DATA.nationalPool.length) return { ok: false, msg: '국대 풀이 비어 있습니다.', items: [] };
     save.res.cash -= cost;
     save.career.scouts = (save.career.scouts || 0) + 1;
     var seasonKey = mode === 'season' ? resolveSeasonPick() : null;
     var items = [];
     for (var i = 0; i < n; i++) {
-      var def = mode === 'live' ? drawLive() : (mode === 'season' ? drawSeason(seasonKey) : drawBest5());
+      var def = mode === 'live' ? drawLive() : (mode === 'season' ? drawSeason(seasonKey) : (mode === 'best5' ? drawBest5() : drawNational()));
       if (!def) break;
       var added = addCard(def.id, def.seasonKey, def.type, def.star);
       items.push({ uid: added.card.uid, isNew: added.isNew, id: def.id, seasonKey: def.seasonKey, type: def.type, star: def.star });
@@ -1455,6 +1552,92 @@
     save.career.scouts = (save.career.scouts || 0) + 1;
     saveGame();
     return { ok: true, items: [{ uid: added.card.uid, isNew: added.isNew, id: def.id, seasonKey: def.seasonKey, type: def.type, star: def.star }], cost: 0, mode: 'live', seasonKey: null };
+  }
+
+  /* ---------------------------------------------------------------
+     9-c. 주간·월간 패스 (v1.2.0) — 자금 구매 · 실제 날짜 기준
+     --------------------------------------------------------------- */
+  function passTodayStr(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function passState(kind) {
+    var def = PASS_DEFS[kind]; if (!def) return null;
+    var p = (save.pass && save.pass[kind]) || { boughtAt: 0, expiresAt: 0, claimed: 0, lastClaim: '' };
+    var now = Date.now();
+    var active = p.expiresAt > now;
+    var msLeft = active ? p.expiresAt - now : 0;
+    var daysLeft = active ? Math.max(1, Math.ceil(msLeft / PASS_MS_DAY)) : 0;
+    var today = passTodayStr();
+    var claimed = clamp(Number(p.claimed) || 0, 0, def.days);
+    var doneAll = claimed >= def.days;
+    return {
+      def: def, active: active, expiresAt: p.expiresAt, boughtAt: p.boughtAt, claimed: claimed, lastClaim: p.lastClaim,
+      daysLeft: daysLeft, msLeft: msLeft, today: today, doneAll: doneAll,
+      canClaim: active && !doneAll && p.lastClaim !== today,
+      todayDone: active && (p.lastClaim === today || doneAll), p: p
+    };
+  }
+  function grantReward(r) {
+    var got = [];
+    if (!r) return got;
+    var s;
+    if (r.pt) { save.res.pt += r.pt; got.push('포인트 +' + fmtInt(r.pt)); }
+    if (r.cash) { save.res.cash += r.cash; got.push('자금 +₩' + fmtCash(r.cash)); }
+    if (r.tc) for (s = 1; s <= 5; s++) if (r.tc[s]) { save.res.tc[s] += r.tc[s]; got.push('훈련 카드 ' + s + '★ ×' + r.tc[s]); }
+    if (r.hc) for (s = 1; s <= 5; s++) if (r.hc[s]) { save.res.hc[s] += r.hc[s]; got.push('강화 카드 ' + s + '★ ×' + r.hc[s]); }
+    if (r.tbreak) { save.res.tbreak += r.tbreak; got.push('훈련 돌파권 ×' + r.tbreak); }
+    if (r.limitCard) { save.res.limitCard += r.limitCard; got.push('한계 돌파 카드 ×' + r.limitCard); }
+    if (r.reroll) { save.res.reroll += r.reroll; got.push('훈련 재분배권 ×' + r.reroll); }
+    if (r.scoutTicket) { save.res.scoutTicket += r.scoutTicket; got.push('스카우트권 ×' + r.scoutTicket); }
+    if (r.playerPick) { save.res.playerPick += r.playerPick; got.push('선수 선택 영입권 ×' + r.playerPick); }
+    if (r.posPick) { save.res.posPick += r.posPick; got.push('포지션 선택권 ×' + r.posPick); }
+    if (r.best5Pack) { save.res.best5Pack += r.best5Pack; got.push('BEST5 선택팩 ×' + r.best5Pack); }
+    if (r.fiveStarTicket) { save.res.fiveStarTicket += r.fiveStarTicket; got.push('5성 선수 선택권 ×' + r.fiveStarTicket); }
+    return got;
+  }
+  function passRewardText(r) {
+    if (!r) return '';
+    var parts = [], s;
+    if (r.pt) parts.push('포인트 ' + fmtInt(r.pt));
+    if (r.cash) parts.push('자금 ₩' + fmtCash(r.cash));
+    if (r.tc) for (s = 1; s <= 5; s++) if (r.tc[s]) parts.push('훈련 카드 ' + s + '★ ×' + r.tc[s]);
+    if (r.hc) for (s = 1; s <= 5; s++) if (r.hc[s]) parts.push('강화 카드 ' + s + '★ ×' + r.hc[s]);
+    if (r.tbreak) parts.push('훈련 돌파권 ×' + r.tbreak);
+    if (r.limitCard) parts.push('한계 돌파 카드 ×' + r.limitCard);
+    if (r.reroll) parts.push('훈련 재분배권 ×' + r.reroll);
+    if (r.scoutTicket) parts.push('스카우트권 ×' + r.scoutTicket);
+    if (r.playerPick) parts.push('선수 선택 영입권 ×' + r.playerPick);
+    if (r.posPick) parts.push('포지션 선택권 ×' + r.posPick);
+    if (r.best5Pack) parts.push('BEST5 선택팩 ×' + r.best5Pack);
+    if (r.fiveStarTicket) parts.push('5성 선수 선택권 ×' + r.fiveStarTicket);
+    return parts.join(' + ');
+  }
+  function buyPass(kind) {
+    var def = PASS_DEFS[kind]; if (!def) return { ok: false, msg: '알 수 없는 패스입니다.' };
+    var st = passState(kind);
+    if (st.active) return { ok: false, msg: def.name + '이(가) 아직 이용 중입니다. (남은 기간 D-' + st.daysLeft + ')' };
+    if (save.res.cash < def.cost) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(def.cost) + ')' };
+    save.res.cash -= def.cost;
+    var now = Date.now();
+    if (!save.pass) save.pass = {};
+    save.pass[kind] = { boughtAt: now, expiresAt: now + def.days * PASS_MS_DAY, claimed: 0, lastClaim: '' };
+    var got = grantReward(def.immediate);
+    saveGame();
+    return { ok: true, def: def, got: got, text: got.join(' · ') };
+  }
+  function claimPassDaily(kind) {
+    var def = PASS_DEFS[kind]; if (!def) return { ok: false, msg: '알 수 없는 패스입니다.' };
+    var st = passState(kind);
+    if (!st.active) return { ok: false, msg: def.name + ' 기간이 끝났습니다. 다시 구매해 주세요.' };
+    if (st.claimed >= def.days) return { ok: false, msg: def.name + ' 일일 보상을 모두 받았습니다.' };
+    if (st.lastClaim === st.today) return { ok: false, msg: '오늘의 보상은 이미 받았습니다. 내일 다시 받아 주세요.' };
+    var day = st.claimed + 1;
+    var r = def.daily[day - 1];
+    var got = grantReward(r);
+    st.p.claimed = day; st.p.lastClaim = st.today;
+    saveGame();
+    return { ok: true, day: day, got: got, text: got.join(' · ') };
   }
 
   // 포지션 선택권: G/F/C 선택 → 전체 31시즌 풀에서 1장 (성급 5/15/30/30/20%)
@@ -1777,6 +1960,9 @@
     if (document.body && document.body.classList) document.body.classList.add('modal-open');
   }
 
+  function playerPhotoURL(id) {
+    return 'https://kbl.or.kr/files/kbl/players-photo/' + encodeURIComponent(String(id)) + '.png';
+  }
   function photoFail(img) {
     if (!img) return;
     img.onerror = null;
@@ -1801,14 +1987,16 @@
     var spec = calc.spec;
     if (attrs === undefined) attrs = 'data-act="card" data-uid="' + c.uid + '"';
     var lp = livePlayer(src.id);
-    var hasPhoto = !!(lp && lp.name === src.name);
-    var photo = hasPhoto ? lp.photo : SILHOUETTE;
-    var back = hasPhoto && lp.back ? String(lp.back) : '';
+    var liveMatch = !!(lp && lp.name === src.name);
+    // v1.2.0.1: 과거 시즌 선수도 카드의 선수 id로 사진 URL을 항상 사용 (없으면 onerror → 실루엣)
+    var hasUrl = !!src.id;
+    var photo = hasUrl ? playerPhotoURL(src.id) : SILHOUETTE;
+    var back = liveMatch && lp.back ? String(lp.back) : '';
     var yr = seasonLabel(c.seasonKey);
     var cls = 'pcard type-' + c.type + ' star-' + c.star + (opts.cls ? ' ' + opts.cls : '');
     var h = '<div class="' + cls + '" role="button" tabindex="0" ' + attrs + '>';
     h += '<div class="pcard-photo">';
-    h += '<img class="pcard-img' + (hasPhoto ? '' : ' is-sil') + '" src="' + esc(photo) + '" alt="' + esc(src.name) + '" loading="lazy" onerror="KBL.photoFail(this)">';
+    h += '<img class="pcard-img' + (hasUrl ? '' : ' is-sil') + '" src="' + esc(photo) + '" alt="' + esc(src.name) + '" loading="lazy" onerror="KBL.photoFail(this)">';
     h += '<span class="pcard-ovr"><small>OVR</small><b>' + calc.ovr + '</b></span>';
     h += '<span class="pcard-enh">+' + c.enh + '</span>';
     if (opts.tag) h += '<span class="pcard-tag ' + (opts.tagCls || '') + '">' + esc(opts.tag) + '</span>';
@@ -1870,8 +2058,8 @@
       + '<div class="hero-ball" aria-hidden="true">🏀</div>'
       + '<p class="hero-kicker">컴프야V26 감성 · KBL 카드 육성 경영</p>'
       + '<h1 class="hero-title">KBL <span>경영</span></h1>'
-      + '<p class="hero-sub">감독이 되어 구단을 맡고, 라이브 · 시즌 · 임팩트 · 시그니처 · BEST5 · 올스타 카드를 훈련·강화로 키워 <b>루키 3리그</b>부터 24단계 리그 랭크를 올라 월드챔피언십 1리그 정상에 도전하세요.</p>'
-      + '<div class="hero-tags"><span>🪜 리그 랭크 24단계</span><span>🃏 카드 6종</span><span>📅 31개 시즌</span><span>⭐ BEST5 152장</span></div>'
+      + '<p class="hero-sub">감독이 되어 구단을 맡고, 라이브 · 시즌 · 임팩트 · 시그니처 · BEST5 · 올스타 · 국대 카드를 훈련·강화로 키워 <b>루키 3리그</b>부터 24단계 리그 랭크를 올라 월드챔피언십 1리그 정상에 도전하세요.</p>'
+      + '<div class="hero-tags"><span>🪜 리그 랭크 24단계</span><span>🃏 카드 7종</span><span>📅 31개 시즌</span><span>⭐ BEST5 152장</span></div>'
       + '</section>';
     html += '<section class="panel onboard-step">'
       + '<h2 class="step-title"><span class="step-no">1</span> 감독 이름</h2>'
@@ -2265,7 +2453,7 @@
     var mode = ui.scoutMode;
     var h = '';
     h += '<section class="page-head"><h1>스카우트</h1><p class="page-sub">자금으로 카드를 뽑습니다 · 보유 자금 <b>₩ ' + fmtCash(save.res.cash) + '</b></p></section>';
-    h += '<div class="segbar">' + segBtn('live', '🎟 라이브') + segBtn('season', '📅 시즌') + segBtn('best5', '⭐ BEST5') + '</div>';
+    h += '<div class="segbar segbar-4">' + segBtn('live', '🎟 라이브') + segBtn('season', '📅 시즌') + segBtn('national', '🇰🇷 국대') + segBtn('best5', '⭐ BEST5') + '</div>';
 
     if (mode === 'live') {
       var lc = SCOUT.live;
@@ -2282,24 +2470,28 @@
     } else if (mode === 'season') {
       var sc = SCOUT.season;
       h += '<section class="panel">';
-      h += '<h2 class="sec-title">시즌 스카우트 <span class="pill">1997 ~ 2025–26</span></h2>';
-      h += '<p class="hint">과거 30개 시즌의 실제 기록으로 만든 시즌 카드. ★은 그 시즌 OVR 티어로 최소 ★3 (≥81 ★5 · ≥74 ★4 · 그 외 ★3).</p>';
-      h += '<div class="season-pick"><div class="sp-title">시즌 선택 <small>무작위를 고르면 매 스카우트마다 시즌이 랜덤</small></div><div class="chiprow wrap">';
-      h += '<button type="button" class="chip' + (ui.seasonPick === 'random' ? ' on' : '') + '" data-act="season-pick" data-key="random">🎲 무작위</button>';
-      var past = DATA.pastSeasons;
-      for (var i = past.length - 1; i >= 0; i--) {
-        h += '<button type="button" class="chip yr' + (ui.seasonPick === past[i].key ? ' on' : '') + '" data-act="season-pick" data-key="' + past[i].key + '">' + esc(past[i].label) + '</button>';
-      }
-      h += '</div></div>';
-      if (ui.seasonPick !== 'random' && DATA.seasonByKey[ui.seasonPick]) {
-        var ss = DATA.seasonByKey[ui.seasonPick];
-        var sp = DATA.seasonStarPool[ui.seasonPick];
-        h += '<div class="pool-info" style="--pc:' + esc(franchiseColor('')) + '"><b>' + esc(ss.label) + '</b> 시즌 · ' + ss.rows.length + '명 (★5 ' + sp[5].length + ' · ★4 ' + sp[4].length + ' · ★3 ' + sp[3].length + ')</div>';
-      }
+      h += '<h2 class="sec-title">시즌 스카우트 <span class="pill">무작위 30시즌</span></h2>';
+      h += '<p class="hint">1997 ~ 2025–26 과거 30개 시즌 중에서 <b>매 스카우트마다 무작위(균등)</b>로 한 시즌을 뽑아, 그 시즌의 실제 기록으로 만든 시즌 카드를 지급합니다. ★은 그 시즌 OVR 티어로 최소 ★3 (≥81 ★5 · ≥74 ★4 · 그 외 ★3).</p>';
       h += ratesHTML('시즌 등급 확률 (OVR 티어)', [['★5', sc.starRate[5], '#ffb83d'], ['★4', sc.starRate[4], '#c084fc'], ['★3', sc.starRate[3], '#38bdf8']]);
-      h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="scout" data-mode="season" data-n="1">1회 스카우트 <small>₩ ' + fmtCash(sc.cost1) + '</small></button>'
-        + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="season" data-n="10">10회 스카우트 <small>₩ ' + fmtCash(sc.cost10) + '</small></button></div>';
-      h += '<p class="hint center">10회는 선택한 시즌 하나에서 뽑습니다 · 10% 할인!</p>';
+      h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="scout" data-mode="season" data-n="1">🎲 무작위 시즌 1회 스카우트 <small>₩ ' + fmtCash(sc.cost1) + '</small></button>'
+        + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="season" data-n="10">🎲 무작위 시즌 10회 스카우트 <small>₩ ' + fmtCash(sc.cost10) + '</small></button></div>';
+      h += '<p class="hint center">연도 선택 없이 누르면 30개 시즌 중 무작위로 뽑힌 한 시즌에서 카드를 뽑습니다 · 10회 10% 할인!</p>';
+      h += '</section>';
+    } else if (mode === 'national') {
+      var nc = SCOUT.national;
+      var npool = DATA.nationalPool || [];
+      h += '<section class="panel national-panel">';
+      h += '<h2 class="sec-title">🇰🇷 국대 스카우트 <span class="pill">국대 선수 ' + npool.length + '명</span></h2>';
+      h += '<p class="hint">실제 국가대표(태극마크) 선발 이력이 있는 선수만 모은 풀 — <b>국대 선수 ' + npool.length + '명</b> 중 1장, <b>전원 국대 ★5</b>! 각 선수의 대표 베스트 시즌 기록이 기준입니다. (능력치 ×1.05 · 최대 훈련 10 · 강화 +5까지 하락 보호 · 승급 불가)</p>';
+      h += ratesHTML('등급 확률', [['국대 ★5', 100, '#ff3b4e']]);
+      if (npool.length) {
+        h += '<details class="nat-list"><summary>🇰🇷 국대 명단 (' + npool.length + '명) 보기</summary><div class="nat-chips">';
+        for (var ni = 0; ni < npool.length; ni++) h += '<span class="nat-chip" title="' + esc(npool[ni].note) + '">' + esc(npool[ni].name) + ' <small>' + esc(npool[ni].seasonLabel) + '</small></span>';
+        h += '</div></details>';
+      }
+      h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="scout" data-mode="national" data-n="1">1회 스카우트 <small>₩ ' + fmtCash(nc.cost1) + '</small></button>'
+        + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="national" data-n="10">10회 스카우트 <small>₩ ' + fmtCash(nc.cost10) + '</small></button></div>';
+      h += '<p class="hint center">희귀 · 고가 풀 · 10회 10% 할인!</p>';
       h += '</section>';
     } else {
       var bc = SCOUT.best5;
@@ -2327,7 +2519,7 @@
       counts[it.type] = (counts[it.type] || 0) + 1;
       if (it.isNew) news++;
     }
-    var modeName = res.mode === 'live' ? '라이브' : (res.mode === 'season' ? '시즌' : 'BEST5');
+    var modeName = scoutModeName(res.mode);
     var title = modeName + ' 스카우트 결과 · ' + res.items.length + '장' + (res.mode === 'season' && res.seasonKey ? ' (' + esc(seasonLabel(res.seasonKey)) + ')' : '');
     h += '<section class="panel result-panel" id="scoutResult">';
     h += '<div class="sec-head"><h2>' + title + '</h2><span class="sec-sub">NEW ' + news + '장</span></div>';
@@ -2484,10 +2676,42 @@
   /* ---------------------------------------------------------------
      20. 이벤트 화면
      --------------------------------------------------------------- */
+  // v1.2.0: 이벤트 탭 안의 🎫 패스 섹션 (하단 탭은 늘리지 않음)
+  function passCardHTML(kind) {
+    var st = passState(kind), def = st.def;
+    var h = '<div class="pass-card pass-' + kind + (st.active ? ' active' : '') + '">';
+    h += '<div class="pc-head"><span class="pc-ico">' + def.ico + '</span><span class="pc-name">' + def.name + '</span><span class="pc-days">' + def.days + '일</span></div>';
+    h += '<p class="pc-desc">' + esc(def.desc) + '<br><small>' + esc(def.dailySummary) + '</small></p>';
+    if (st.active) {
+      h += '<div class="pc-state"><span class="pc-left">⏳ 남은 기간 <b>D-' + st.daysLeft + '</b></span>'
+        + '<span class="pc-today' + (st.canClaim ? ' ready' : '') + '">' + (st.doneAll ? '✅ 완주' : (st.canClaim ? '🎁 오늘 보상 가능' : '오늘 수령 완료 ✓')) + '</span></div>';
+      h += '<div class="gauge pc-gauge"><span class="gauge-fill full" style="width:' + Math.round(st.claimed / def.days * 100) + '%"></span></div>';
+      h += '<p class="hint pc-prog">일일 보상 수령 <b>' + st.claimed + '</b> / ' + def.days + '일'
+        + (st.claimed < def.days ? ' · 다음 ' + (st.claimed + 1) + '일차: ' + esc(passRewardText(def.daily[st.claimed])) : ' · 전체 완주!') + '</p>';
+      if (st.canClaim) h += '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="pass-claim" data-kind="' + kind + '">🎁 오늘의 보상 받기 (' + (st.claimed + 1) + '일차)</button>';
+      else if (st.doneAll) h += '<div class="notice ok">이번 패스의 일일 보상을 모두 받았습니다.</div>';
+      else h += '<button type="button" class="btn btn-ghost btn-lg btn-block" disabled>오늘 보상 수령 완료 — 내일 다시</button>';
+    } else {
+      h += '<div class="pc-state"><span class="pc-left dim">' + (st.expiresAt ? '기간 만료 · 재구매 가능' : '구매 가능') + '</span><span class="pc-today">가격 ₩ ' + fmtCash(def.cost) + '</span></div>';
+      h += '<p class="hint pc-prog">구매 즉시: <b>' + esc(def.immediateText) + '</b></p>';
+      h += '<button type="button" class="btn btn-primary btn-lg btn-block" data-act="pass-buy" data-kind="' + kind + '">🎫 ' + def.name + ' 구매 <small>₩ ' + fmtCash(def.cost) + '</small></button>';
+    }
+    h += '</div>';
+    return h;
+  }
+  function passSectionHTML() {
+    var h = '<section class="panel pass-panel" id="passSection">';
+    h += '<div class="sec-head"><h2>🎫 패스 <span class="pill">주간 · 월간</span></h2><span class="sec-sub">게임 자금으로 구매 · 매일 1회 보상</span></div>';
+    h += '<p class="hint">현재 보유 자금 <b>₩ ' + fmtCash(save.res.cash) + '</b> · 실제 날짜 기준(만료 시각 저장)으로 남은 일수(D-N)와 오늘 수령 여부를 표시합니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
+    h += '<div class="pass-grid">' + passCardHTML('weekly') + passCardHTML('monthly') + '</div>';
+    h += '</section>';
+    return h;
+  }
+
   function eventHTML() {
     var team = teamByCode(save.teamCode);
     var h = '';
-    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">가이드 미션 · 시즌 보상 · 보유 티켓</p></section>';
+    h += '<section class="page-head"><h1>이벤트</h1><p class="page-sub">가이드 미션 · 패스 · 시즌 보상 · 보유 티켓</p></section>';
 
     // ---- 가이드 미션
     var gProg = guideProgress();
@@ -2508,6 +2732,9 @@
         + '</div>';
     }
     h += '</div></section>';
+
+    // ---- v1.2.0: 주간·월간 패스
+    h += passSectionHTML();
 
     // ---- 보유 티켓
     h += '<section class="panel ticket-panel"><div class="sec-head"><h2>🎟 보유 티켓 · 선택권</h2></div><div class="ticket-grid">'
@@ -2610,20 +2837,22 @@
     h += '<h3>🎯 목표</h3><p>KBL 10개 구단과 <b>24단계 리그 랭크</b>(루키 3리그 → 월드챔피언십 1리그)를 치러 최고 랭크 정상을 노립니다. 시즌 <b>우승(1위)하면 다음 랭크로 승격</b>, 우승 외에는 같은 랭크 유지(강등 없음)입니다. 내 팀 전력 = <b>선발 5인 평균 OVR(소수 1자리) + 세트덱 점수</b>. 예: 선발 OVR 80+79+58+58+44 → 평균 63.8 + 세트덱 14 = 전력 77.8. 경기마다 팀 컨디션(±6)과 홈 어드밴티지(+2.5점)가 더해집니다.</p>';
     h += '<h3>👥 라인업</h3><p><b>라인업</b> 탭에서 선발 5인 — <b>가드 2 · 포워드 2 · 센터 1</b> — 을 직접 고릅니다. 자리를 누르면 그 포지션의 내 카드 목록(OVR 순)이 열리고, 다른 자리에 있던 선수를 고르면 두 자리가 서로 바뀝니다(스왑). <b>⚡ 자동 편성</b>은 포지션별 최고 OVR로 한 번에 채웁니다. 선발 카드에는 <b>선발</b> 배지가 붙고, 선택은 저장됩니다.<br><small class="dim">선수단에 그 포지션 카드가 하나도 없으면(예: 2026–27 DB는 센터 카드 없음) 그 자리만 아무 포지션이나 넣을 수 있습니다.</small></p>';
     h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
-    h += '<h3>🎴 카드 종류 6종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
+    h += '<h3>🎴 카드 종류 7종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
       + '<tr><td>라이브</td><td>★1~5</td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>전 구간 없음</td><td>가능</td></tr>'
       + '<tr><td>시즌</td><td>★3~5<br><small>OVR 티어</small></td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>+5까지</td><td>가능</td></tr>'
       + '<tr><td>임팩트</td><td>★4 고정</td><td>×1.04</td><td>8 (+돌파 5)</td><td>+7까지</td><td>불가</td></tr>'
       + '<tr><td>시그니처</td><td>★5 고정</td><td>×1.08</td><td>15 (+돌파로 25)</td><td>+5까지</td><td>불가</td></tr>'
       + '<tr><td>BEST5</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>+3까지</td><td>불가</td></tr>'
       + '<tr><td>올스타</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>전 구간 없음</td><td>불가</td></tr>'
+      + '<tr><td>🇰🇷 국대</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>+5까지</td><td>불가</td></tr>'
       + '</tbody></table></div>'
       + '<p>카드 기본 능력치 = round(잠재 능력치 × ★계수[0.70/0.78/0.86/0.93/1.00] × 종류 보정). 카드 OVR = 6능력치 가중평균(득점 .30 · 3점 .15 · 패스 .15 · 리바운드 .20 · 수비 .15 · 자유투 .05) + 훈련·강화 상승분.</p>';
     h += '<h3>🎓 훈련</h3><p>훈련 카드(★1 100 / ★2 500 / ★3 2,000 / ★4 10,000 / ★5 50,000 EXP)를 최대 10장까지 넣어 게이지를 채웁니다. 가득 차면 <b>레벨업</b>: 포인트 <b>1,000 × (현재 LV + 1)</b> 소모, 6능력치에 <b>총 +3</b> 무작위 분배(0.5 단위). 실패 없음.<br>필요 경험치: LV0→1 1,000 / 1→2 2,000 / 2→3 3,000 / 3→4 4,500 / 4→5 6,000 / 5→6 8,000 / 6→7 10,000 / 7→8 12,500 / 8→9 15,000 / 9→10 18,000 …<br>최대 레벨에서 <b>훈련 돌파권</b> 1장 → 최대 레벨 +5. 최대 레벨 도달 시 <b>재분배권</b> 1장으로 훈련 능력치를 다시 무작위 분배.</p>';
     h += '<h3>⚒ 강화</h3><p>강화 카드(★1 +2%p / ★2 +4%p / ★3 +7%p / ★4 +10%p / ★5 +15%p)를 최대 10장 넣고 강화합니다. 기본 확률: +0→1 95% / +1→2 90% / +2→3 85% / +3→4 80% / +4→5 70% / +5→6 60% / +6→7 50% / +7→8 40% / +8→9 30% / +9→10 25%.<br>실패하면 다음 확률 +3%p 누적(최대 +10%p). 성공 시 강화 +1, 능력치 총 +2(0.5 단위, 잠재 능력치 가중) 상승. <b>강화 크리티컬</b> 기본 5% + 동일 선수 카드 1장당 +10%p → 성공 시 +2 강화.<br>실패 하락: 보호 구간을 넘으면 1~2단계 하락(보호 구간 아래로는 내려가지 않음). 스킬 레벨은 강화 +3·+5·+7·+9에서 +1.</p>';
     h += '<h3>🔓 한계 돌파</h3><p>최대 강화(+5)에 도달하면 같은 선수 카드 또는 <b>한계 돌파 카드</b>(2,000 EXP)로 경험치를 채워 최대 강화 +1 (최대 +10). 요구 경험치: ★1 200 / ★2 400 / ★3 1,000 / ★4 2,000 / ★5 3,000, 단 9→10 구간은 2배(★5 기준 6,000). 같은 선수 카드 재료는 그 카드의 ★ 경험치 (★1 200 … ★5 3,000).</p>';
-    h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타)는 성급 고정으로 승급 불가.</p>';
-    h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩500만 / 10회 ₩4,000만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩500만 / 10회 ₩4,000만 — 30개 시즌 중 선택(또는 무작위), 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>BEST5</b> 1회 ₩1,500만 / 10회 ₩1억 3,500만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
+    h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타·국대)는 성급 고정으로 승급 불가.</p>';
+    h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩800만 / 10회 ₩6,400만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩800만 / 10회 ₩6,400만 — 30개 시즌 중 무작위(균등)로 한 시즌을 뽑아 카드 지급, 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>🇰🇷 국대</b> 1회 ₩3,000만 / 10회 ₩2억 7,000만 — 실제 국가대표 선발 이력이 있는 국대 선수 ' + DATA.nationalPool.length + '명 풀, 전원 국대 ★5 (각 선수의 베스트 시즌 기록 기준).<br><b>BEST5</b> 1회 ₩2,500만 / 10회 ₩2억 2,000만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
+    h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장씩).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
     h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭에서 현재·다음 랭크 난이도를 확인하세요.</p>';
     h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 · 라운드당 5경기 · 팀당 라운드 수만큼 경기. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀).<br>시즌 종료 보상 — <b>랭크가 높을수록 커집니다</b>: 루키 3리그 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2 · 훈련/강화 카드(2★5·3★1) / 월드챔피언십 1리그 우승 ₩1억 750만 · P 43,000 · 돌파권 4 · 한계카드 6 · 재분배권 4 · 훈련/강화 카드(2★28·3★8·4★3). 2~4위·5위 이하도 랭크에 따라 같은 비율로 커집니다.<br><b>루키 3리그 우승 시 ⭐ 5성 선수 선택권 ×1</b> — 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 라이브 ★5로 영입(홈·이벤트 탭에서 사용).</p>';
@@ -2945,6 +3174,7 @@
       case 'signature': return '시그니처 ★5 고정 · 능력치 ×1.08 · 최대 훈련 15 (돌파로 25) · 강화 +5까지 하락 없음 · 승급 불가';
       case 'best5': return 'KBL 베스트 5(BEST5) ★5 고정 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 +3까지 하락 없음 · 승급 불가';
       case 'allstar': return '올스타 ★5 고정 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 실패 하락 없음 · 승급 불가';
+      case 'national': return '국대 ★5 고정 · 실제 국가대표 선발 선수 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 +5까지 하락 없음 · 승급 불가';
       default: return '';
     }
   }
@@ -2969,8 +3199,8 @@
     var calc = cardCalc(c);
     var src = calc.src, spec = calc.spec;
     var lp = livePlayer(src.id);
-    var hasPhoto = !!(lp && lp.name === src.name);
-    var photo = hasPhoto ? lp.photo : SILHOUETTE;
+    var liveMatch = !!(lp && lp.name === src.name);
+    var photo = src.id ? playerPhotoURL(src.id) : SILHOUETTE;
     var yr = seasonLabel(c.seasonKey);
     var fname = franchiseName(src.teamId);
     var tab = m.tab || 'train';
@@ -2982,7 +3212,7 @@
       + '<span class="tbadge t-' + c.type + '">' + esc(spec.name) + '</span><span class="ybadge">' + esc(yr) + '</span></div>';
     b += '<div class="detail-info">';
     b += '<div class="detail-row1"><span class="stars s' + c.star + '">' + starsHTML(c.star) + '</span><span class="poschip pos-' + src.pos + '">' + src.pos + '</span>'
-      + (hasPhoto && lp.back ? '<span class="backno">#' + esc(String(lp.back)) + '</span>' : '') + '</div>';
+      + (liveMatch && lp.back ? '<span class="backno">#' + esc(String(lp.back)) + '</span>' : '') + '</div>';
     b += '<div class="detail-ovr"><small>OVR</small><b>' + calc.ovr + '</b>' + (calc.ovr !== src.ovr ? '<span class="ovr-pot">시즌 OVR ' + src.ovr + '</span>' : '') + '</div>';
     b += '<p class="detail-meta">' + esc(src.team) + ' · ' + esc(yr) + '<br><span class="dim">프랜차이즈 ' + esc(fname) + '</span></p>';
     var luSlot = starterUidMap()[c.uid];
@@ -3628,7 +3858,35 @@
       renderHeader();
       render(true);
       var el = byId('scoutResult'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      toast('🎯 ' + (mode === 'live' ? '라이브' : (mode === 'season' ? '시즌' : 'BEST5')) + ' 스카우트 ' + rs.items.length + '장 완료!', 'ok');
+      toast('🎯 ' + scoutModeName(mode) + ' 스카우트 ' + rs.items.length + '장 완료!', 'ok');
+      return;
+    }
+
+    // ---- v1.2.0: 주간·월간 패스
+    if (act === 'pass-buy') {
+      var pKind = node.getAttribute('data-kind');
+      var pDef = PASS_DEFS[pKind]; if (!pDef) return;
+      var pNow = passState(pKind);
+      if (pNow.active) { toast(pDef.name + '이(가) 아직 이용 중입니다.', 'warn'); return; }
+      confirmAction({
+        title: pDef.name + ' 구매',
+        html: '자금 <b>₩ ' + fmtCash(pDef.cost) + '</b> 사용 · 기간 ' + pDef.days + '일<br>구매 즉시: <b>' + esc(pDef.immediateText) + '</b><br>매일 1회: ' + esc(pDef.dailySummary),
+        okLabel: '구매하기', cancelLabel: '취소',
+        onOk: function () {
+          var r = buyPass(pKind);
+          if (!r.ok) { toast(r.msg, 'warn'); renderModal(); return; }
+          renderModal(); renderHeader(); render(true);
+          toast('🎫 ' + pDef.name + ' 구매 완료! 즉시 보상: ' + r.text, 'ok');
+        }
+      });
+      return;
+    }
+    if (act === 'pass-claim') {
+      var cKind = node.getAttribute('data-kind');
+      var cr = claimPassDaily(cKind);
+      if (!cr.ok) { toast(cr.msg, 'warn'); return; }
+      renderHeader(); render(true);
+      toast('🎁 ' + PASS_DEFS[cKind].name + ' ' + cr.day + '일차 보상! ' + cr.text, 'ok');
       return;
     }
 
@@ -3758,7 +4016,7 @@
     if (!v) return;
     v.innerHTML = '<div class="fatal"><div class="fatal-ico">🏀</div><h1>데이터를 불러오지 못했습니다</h1>'
       + '<p>' + esc(err && err.message ? err.message : String(err)) + '</p>'
-      + '<p class="hint">이 게임은 <code>data/players.json</code>, <code>data/teams.json</code>, <code>data/seasons.json</code>, <code>data/best5.json</code> 을 불러와야 동작합니다. 저장소(GitHub Pages)나 로컬 서버에서 열어 주세요.</p>'
+      + '<p class="hint">이 게임은 <code>data/players.json</code>, <code>data/teams.json</code>, <code>data/seasons.json</code>, <code>data/best5.json</code>, <code>data/national.json</code> 을 불러와야 동작합니다. 저장소(GitHub Pages)나 로컬 서버에서 열어 주세요.</p>'
       + '<button type="button" class="btn btn-primary" data-act="reload">다시 시도</button></div>';
   }
 
@@ -3780,9 +4038,9 @@
     if (typeof global.fetch !== 'function') { showFatal(new Error('fetch 를 지원하지 않는 브라우저입니다.')); return; }
     Promise.all([
       fetchJson('data/players.json'), fetchJson('data/teams.json'),
-      fetchJson('data/seasons.json'), fetchJson('data/best5.json')
+      fetchJson('data/seasons.json'), fetchJson('data/best5.json'), fetchJson('data/national.json')
     ]).then(function (arr) {
-      initData(arr[0], arr[1], arr[2], arr[3]);
+      initData(arr[0], arr[1], arr[2], arr[3], arr[4]);
       startApp();
     }).catch(function (err) { showFatal(err); });
   }
@@ -3879,6 +4137,13 @@
       drawBest5: drawBest5,
       drawLive: drawLive,
       drawSeason: drawSeason,
+      drawNational: drawNational,
+      scoutModeName: scoutModeName,
+      passState: passState,
+      passTodayStr: passTodayStr,
+      passRewardText: passRewardText,
+      buyPass: buyPass,
+      claimPassDaily: claimPassDaily,
       doPlayRound: doPlayRound,
       doNewSeason: doNewSeason,
       finishSeasonIfNeeded: finishSeasonIfNeeded,
@@ -3893,6 +4158,7 @@
         TRAIN_REQ: TRAIN_REQ, ENH_RATE_BASE: ENH_RATE_BASE, ENH_CARD_BONUS: ENH_CARD_BONUS,
         ENH_FAIL_BONUS: ENH_FAIL_BONUS, ENH_FAIL_CAP: ENH_FAIL_CAP, ENH_CRIT_BASE: ENH_CRIT_BASE, ENH_CRIT_DUP: ENH_CRIT_DUP,
         TYPE_SPEC: TYPE_SPEC, SET_POINT: SET_POINT, SCOUT: SCOUT, REWARD: REWARD, LIMIT_CARD_EXP: LIMIT_CARD_EXP,
+        PASS_DEFS: PASS_DEFS, PASS_MS_DAY: PASS_MS_DAY,
         ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS,
         LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE,
         AI_POT_MULT: AI_POT_MULT, AI_ENH_OVR: AI_ENH_OVR, AI_TRAIN_OVR: AI_TRAIN_OVR

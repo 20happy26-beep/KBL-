@@ -865,3 +865,40 @@ table { border-collapse: collapse; width: 100%; font-size: 12px; }
 .ticket-banner { border-color: rgba(255, 184, 61, .6); background: linear-gradient(180deg, rgba(255, 184, 61, .14), var(--panel)); }
 .ev-done.dim { color: var(--muted); font-weight: 600; }
 .mt8 { margin-top: 8px; }
+
+/* ---------- v1.2.0: 국대 카드 · 주간/월간 패스 ---------- */
+.chip.t-national.on { background: linear-gradient(90deg, #ff3b4e, #3b5bff); color: #fff; }
+.tbadge.t-national { background: linear-gradient(90deg, #e0263c, #2b57e8); color: #fff; box-shadow: 0 0 8px rgba(43, 87, 232, .5); }
+.pcard.type-national { border-color: #ff3b4e; box-shadow: 0 0 0 1px rgba(59, 91, 255, .55), 0 8px 22px rgba(224, 38, 60, .24); background: linear-gradient(160deg, #2a1018, #131a33 50%, #1b1430); }
+.pcard.type-national .pcard-photo::before { content: ''; position: absolute; inset: 0; background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, .16) 48%, transparent 66%); background-size: 260% 100%; animation: holo 3s linear infinite; z-index: 1; pointer-events: none; }
+.detail-photo.type-national { border-color: #ff3b4e; box-shadow: 0 0 16px rgba(224, 38, 60, .4); }
+.sum-chip.t-national { color: #ff9aa6; }
+.segbar-4 .seg { font-size: 12px; padding: 10px 2px; }
+.national-panel { border-color: rgba(255, 59, 78, .45); }
+.nat-list { margin: 8px 0; font-size: 11.5px; color: var(--muted); }
+.nat-list summary { cursor: pointer; font-weight: 800; color: #ffd28a; padding: 4px 0; }
+.nat-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.nat-chip { font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .05); border: 1px solid var(--line2); border-radius: 999px; padding: 2px 8px; }
+.nat-chip small { color: var(--dim); font-weight: 600; }
+
+.pass-panel { border-color: rgba(255, 184, 61, .35); }
+.pass-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.pass-card { display: flex; flex-direction: column; gap: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 10px; min-width: 0; }
+.pass-card.active { border-color: rgba(255, 184, 61, .6); box-shadow: 0 0 0 1px rgba(255, 184, 61, .2); }
+.pass-card.pass-monthly { background: linear-gradient(170deg, rgba(59, 91, 255, .12), var(--panel2) 60%); }
+.pc-head { display: flex; align-items: center; gap: 5px; }
+.pc-ico { font-size: 16px; }
+.pc-name { font-size: 13px; font-weight: 900; }
+.pc-days { margin-left: auto; font-size: 10px; font-weight: 800; color: #221302; background: linear-gradient(180deg, #ffc35a, #f08a1c); border-radius: 999px; padding: 1px 7px; }
+.pc-desc { font-size: 11px; color: var(--muted); line-height: 1.45; margin: 0; }
+.pc-desc small { color: var(--dim); font-size: 10px; }
+.pc-state { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; font-size: 10.5px; font-weight: 800; }
+.pc-left b { color: var(--gold); font-size: 12px; }
+.pc-left.dim, .pc-left.dim + .pc-today { color: var(--dim); }
+.pc-today { color: var(--muted); }
+.pc-today.ready { color: #ffd28a; }
+.pc-gauge { height: 6px; }
+.pc-prog { font-size: 10.5px; line-height: 1.45; margin: 0; }
+.pass-card .btn { font-size: 12px; padding: 9px 6px; }
+.pass-card .btn small { font-size: 10.5px; opacity: .85; }
+@media (max-width: 420px) { .pass-grid { grid-template-columns: 1fr; } }
