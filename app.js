@@ -1,5 +1,5 @@
 /* =====================================================================
-   KBL 경영 — v1.2.0.3
+   KBL 경영 — v1.2.0.5
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
    데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
    저장: localStorage 'kbl-manage-save-v1'
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.0.3';
+  var VERSION = 'v1.2.0.5';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -83,6 +83,24 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.0.5', date: '2026-12-28', title: 'BEST5 영입 절차 · 상점 탭 · 조커 카드 · 홀로그램 큐브',
+      items: [
+        '⭐ <b>BEST5 영입</b> — 스카우트에서 BEST5를 빼고, <b>「⭐ BEST5 영입」</b> 전용 화면(💠 홀로그램 큐브 재료)<b>으로 옮겼습니다</b>. 선택한 시즌의 베이스 카드 1장 + 💠 홀로그램 큐브 N개(선수 OVR에 따라 1~5개) + P 30,000 + ₩5,000만 + 3★ 카드 10장(아무거나)을 넣으면 그 카드가 <b>BEST5 ★5</b>로 변신합니다(강화·훈련·스킬 유지, 능력치 ×1.05).',
+        '💠 <b>홀로그램 큐브</b> — 새 재화. 주간 패스 7일차 ×1, 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2 보상으로 얻고, 상점에서도 살 수 있습니다. 상단바·홈·보유 재화에 표시됩니다.',
+        '🛒 <b>상점 탭</b> (하단 탭 7개: 홈·선수단·라인업·스카우트·리그·이벤트·상점) — 포인트·자금으로 <b>훈련 돌파권 · 한계 돌파 카드 · 훈련 재분배권 · 훈련/강화 카드(2★·3★·4★) · 홀로그램 큐브</b>와 <b>조커 카드 ★1~★5</b>를 수량을 골라 구매합니다(구매 확인 → 즉시 지급).',
+        '🃏 <b>조커 카드 ★1~★5</b> — OVR <b>?</b> · 능력치 없음. <b>어떤 카드든 1장 대체</b>합니다: 국가대표 소집의 4★·3★ 자리, BEST5 영입의 3★ 자리, 훈련 카드·강화 카드 재료 자리에서 <b>「🃏 조커 사용」</b> 토글로 빈자리를 채웁니다. <b>경기 출전·라인업 등록 불가</b>(선수단·라인업 목록에 나오지 않음).',
+        '🎯 스카우트 탭은 <b>라이브 · 시즌</b> 2종만 남았습니다 (국대 스카우트 · BEST5 스카우트 삭제).'
+      ]
+    },
+    {
+      version: 'v1.2.0.4', date: '2026-12-28', title: '국가대표 소집 (국대 스카우트 폐지)',
+      items: [
+        '🇰🇷 <b>국가대표 소집</b> — 스카우트의 국대 세그먼트를 없애고, 선수단 상단 · 홈의 <b>「🇰🇷 국가대표 소집」</b> 화면으로 옮겼습니다. 국대 후보 38명 목록에서 선수를 고르고 <b>그 선수의 베이스 카드 1장</b>(국대가 아닌 보유 카드) + <b>P 50,000</b> + <b>₩5,000만</b> + <b>4★ 카드 1장(아무거나)</b> + <b>3★ 카드 5장(아무거나)</b>을 넣으면 베이스 카드가 <b>국대 ★5</b>(능력치 ×1.05)로 변신합니다. 강화 · 훈련 레벨 · 스킬은 유지됩니다.',
+        '🎬 <b>소집 연출</b> — 어두운 화면 → 태극기 · 광채 · 플래시 → <b>「🇰🇷 대한민국 대표팀 소집!」</b> → 국대 카드 등장 (CSS 애니메이션 · 동작 줄이기 설정 시 즉시 표시).',
+        '✅ 이미 국대 카드를 가진 선수는 <b>소집 완료</b>로 표시됩니다. 국대 카드는 소집으로만 획득합니다.'
+      ]
+    },
     {
       version: 'v1.2.0.3', date: '2026-12-28', title: '리그 탭 랭크 사다리 → 안내로 이동',
       items: [
@@ -192,14 +210,38 @@
   };
   var TYPE_ORDER = ['live', 'season', 'impact', 'allstar', 'best5', 'signature', 'national'];
 
-  // 스카우트 설정 (자금 = 원) — v1.2.0 가격 인상 + 국대 스카우트 추가
+  // 스카우트 설정 (자금 = 원) — v1.2.0.4·v1.2.0.5: 라이브 / 시즌 2종 (국대 소집 · BEST5 영입은 전용 메뉴로 분리)
   var SCOUT = {
     live: { cost1: 8000000, cost10: 64000000, typeRate: { live: 90, impact: 6, allstar: 3, signature: 1 }, starRate: { 5: 3, 4: 10, 3: 22, 2: 30, 1: 35 } },
-    season: { cost1: 8000000, cost10: 64000000, starRate: { 5: 8, 4: 27, 3: 65 } },
-    best5: { cost1: 25000000, cost10: 220000000 },
-    national: { cost1: 30000000, cost10: 270000000 }
+    season: { cost1: 8000000, cost10: 64000000, starRate: { 5: 8, 4: 27, 3: 65 } }
   };
-  var SCOUT_SPECIAL_MIN_STAR = 4;     // 특수 카드(임팩트/올스타/시그니처) 풀: 라이브 realStar 4~5 (26명)
+  var SCOUT_SPECIAL_MIN_STAR = 4;
+
+  // v1.2.0.4 · v1.2.0.5: 국가대표 소집 / BEST5 영입 비용
+  var NATIONAL_COST = { pt: 50000, cash: 50000000, star4: 1, star3: 5 };
+  var BEST5_COST = { pt: 30000, cash: 50000000, star3: 10 };
+  // 홀로그램 큐브 요구 수량 (BEST5) — 선수 시즌 OVR 기준 결정적 산정: ≤74 1개 / 75~79 2개 / 80~84 3개 / 85~89 4개 / ≥90 5개
+  function best5CubeReqOf(ovr) { return clamp(1 + Math.ceil((Number(ovr) - 74) / 5), 1, 5); }
+
+  // v1.2.0.5: 상점 (포인트 = 'pt' / 자금 = 'cash')
+  var SHOP_ITEMS = [
+    { id: 'tbreak', cat: 'item', ico: '🎫', name: '훈련 돌파권', desc: '최대 훈련 레벨 +5 (1장)', cur: 'cash', price: 5000000 },
+    { id: 'limitCard', cat: 'item', ico: '💎', name: '한계 돌파 카드', desc: '한계 돌파 경험치 +2,000', cur: 'cash', price: 4000000 },
+    { id: 'reroll', cat: 'item', ico: '🔄', name: '훈련 재분배권', desc: '훈련 능력치 무작위 재분배', cur: 'cash', price: 3000000 },
+    { id: 'cube', cat: 'item', ico: '💠', name: '홀로그램 큐브', desc: 'BEST5 영입 재료 · 선수마다 요구 수량 다름', cur: 'cash', price: 10000000 },
+    { id: 'tc2', cat: 'card', ico: '🎴', name: '훈련 카드 2★', desc: '훈련 경험치 +500', cur: 'pt', price: 1500 },
+    { id: 'tc3', cat: 'card', ico: '🎴', name: '훈련 카드 3★', desc: '훈련 경험치 +2,000', cur: 'pt', price: 5000 },
+    { id: 'tc4', cat: 'card', ico: '🎴', name: '훈련 카드 4★', desc: '훈련 경험치 +10,000', cur: 'pt', price: 18000 },
+    { id: 'hc2', cat: 'card', ico: '⚒', name: '강화 카드 2★', desc: '강화 성공 확률 +4%p', cur: 'pt', price: 1500 },
+    { id: 'hc3', cat: 'card', ico: '⚒', name: '강화 카드 3★', desc: '강화 성공 확률 +7%p', cur: 'pt', price: 5000 },
+    { id: 'hc4', cat: 'card', ico: '⚒', name: '강화 카드 4★', desc: '강화 성공 확률 +10%p', cur: 'pt', price: 18000 },
+    { id: 'joker1', cat: 'joker', ico: '🃏', star: 1, name: '조커 카드 ★1', cur: 'cash', price: 2000000 },
+    { id: 'joker2', cat: 'joker', ico: '🃏', star: 2, name: '조커 카드 ★2', cur: 'cash', price: 5000000 },
+    { id: 'joker3', cat: 'joker', ico: '🃏', star: 3, name: '조커 카드 ★3', cur: 'cash', price: 9000000 },
+    { id: 'joker4', cat: 'joker', ico: '🃏', star: 4, name: '조커 카드 ★4', cur: 'cash', price: 15000000 },
+    { id: 'joker5', cat: 'joker', ico: '🃏', star: 5, name: '조커 카드 ★5', cur: 'cash', price: 30000000 }
+  ];
+  function shopItemById(id) { for (var i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].id === id) return SHOP_ITEMS[i]; return null; }     // 특수 카드(임팩트/올스타/시그니처) 풀: 라이브 realStar 4~5 (26명)
 
   // v1.2.0: 주간·월간 패스 — 게임 자금으로 구매, 실제 날짜 기준으로 기간·일일 수령 관리
   var PASS_MS_DAY = 24 * 60 * 60 * 1000;
@@ -207,10 +249,10 @@
     var out = [];
     for (var d = 1; d <= 30; d++) {
       var r = { pt: 5000 };
-      if (d === 30) { r.posPick = 1; r.tc = { 4: 1 }; r.hc = { 4: 1 }; }
+      if (d === 30) { r.posPick = 1; r.tc = { 4: 1 }; r.hc = { 4: 1 }; r.cube = 2; }
       else if (d % 2 === 1) { r.tc = { 2: 2 }; }
       else { r.hc = { 2: 2 }; }
-      if (d === 7 || d === 14 || d === 21 || d === 28) r.scoutTicket = 1;
+      if (d === 7 || d === 14 || d === 21 || d === 28) { r.scoutTicket = 1; r.cube = 1; }
       out.push(r);
     }
     return out;
@@ -218,10 +260,10 @@
   var PASS_DEFS = {
     weekly: {
       key: 'weekly', name: '주간 패스', ico: '🎫', days: 7, cost: 20000000,
-      desc: '7일 동안 매일 보상 · 7일차 스카우트권',
+      desc: '7일 동안 매일 보상 · 7일차 스카우트권 + 💠 홀로그램 큐브',
       immediateText: '포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장',
       immediate: { pt: 5000, tc: { 2: 2 }, hc: { 2: 2 } },
-      dailySummary: '매일 포인트 2,000 + 훈련/강화 카드 · 7일차 스카우트권 1장',
+      dailySummary: '매일 포인트 2,000 + 훈련/강화 카드 · 7일차 스카우트권 1장 + 💠 홀로그램 큐브 1개',
       daily: [
         { pt: 2000, tc: { 1: 2 } },
         { pt: 2000, hc: { 1: 2 } },
@@ -229,15 +271,15 @@
         { pt: 2000, hc: { 2: 1 } },
         { pt: 2000, tc: { 2: 1 } },
         { pt: 2000, hc: { 2: 2 } },
-        { pt: 2000, scoutTicket: 1 }
+        { pt: 2000, scoutTicket: 1, cube: 1 }
       ]
     },
     monthly: {
       key: 'monthly', name: '월간 패스', ico: '👑', days: 30, cost: 80000000,
-      desc: '30일 동안 매일 보상 · 7·14·21·28일차 스카우트권 · 30일 완주 보너스',
+      desc: '30일 동안 매일 보상 · 7·14·21·28일차 스카우트권 + 💠 큐브 · 30일 완주 보너스',
       immediateText: '포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장',
       immediate: { pt: 15000, tc: { 3: 2 }, hc: { 3: 2 } },
-      dailySummary: '매일 포인트 5,000 + 훈련/강화 카드 2★ 2장 · 7·14·21·28일차 스카우트권 1장 · 30일차 포지션 선택권 + 4★ 카드',
+      dailySummary: '매일 포인트 5,000 + 훈련/강화 카드 2★ 2장 · 7·14·21·28일차 스카우트권 1장 + 💠 큐브 1개 · 30일차 포지션 선택권 + 4★ 카드 + 💠 큐브 2개',
       daily: buildMonthlyDaily()
     }
   };
@@ -284,7 +326,7 @@
     return { tier: 'rest', cash: 8000000 + 300000 * r, pt: 3000 + 100 * r, tbreak: 0, limitCard: 1 + Math.floor(r / 12), reroll: 0, tc: tc, hc: hc };
   }
 
-  var START_RES = { pt: 10000, cash: 50000000, tc: [0, 15, 5, 0, 0, 0], hc: [0, 15, 5, 0, 0, 0], tbreak: 1, limitCard: 1, reroll: 1, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0 };
+  var START_RES = { pt: 10000, cash: 50000000, tc: [0, 15, 5, 0, 0, 0], hc: [0, 15, 5, 0, 0, 0], tbreak: 1, limitCard: 1, reroll: 1, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0, cube: 0, joker: [0, 0, 0, 0, 0, 0] };
 
   var EVENT_FIVE_NAMES = ['패리스 배스', '루이스 킹', '자밀 워니', '케렘 칸터', '아셈 마레이', '케베 알루마'];
   var LIVE_KEY_FALLBACK = 'S49G01';
@@ -779,7 +821,7 @@
   function defaultSave(manager, teamCode) {
     return {
       v: 1, manager: manager, teamCode: teamCode, createdAt: Date.now(), updatedAt: Date.now(), seasonNo: 1, nextUid: 1, rank: 0,
-      res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0 },
+      res: { pt: START_RES.pt, cash: START_RES.cash, tc: START_RES.tc.slice(), hc: START_RES.hc.slice(), tbreak: START_RES.tbreak, limitCard: START_RES.limitCard, reroll: START_RES.reroll, scoutTicket: 0, playerPick: 0, posPick: 0, best5Pack: 0, fiveStarTicket: 0, cube: 0, joker: [0, 0, 0, 0, 0, 0] },
       roster: [], dex: [],
       lineup: [null, null, null, null, null],
       event: { foreignPick: null, domesticPick: null, giftSeen: false, openingClaimed: false, openingPick: null },
@@ -843,6 +885,12 @@
     o.res.posPick = Math.max(0, Number(o.res.posPick) || 0);
     o.res.best5Pack = Math.max(0, Number(o.res.best5Pack) || 0);
     o.res.fiveStarTicket = Math.max(0, Number(o.res.fiveStarTicket) || 0);
+    // v1.2.0.5: 홀로그램 큐브 · 조커 카드 (★1~5 보유 수량 · 선수단/라인업과 무관한 재화)
+    o.res.cube = Math.max(0, Math.floor(Number(o.res.cube) || 0));
+    if (!(o.res.joker instanceof Array)) o.res.joker = [0, 0, 0, 0, 0, 0];
+    for (i = 0; i <= 5; i++) o.res.joker[i] = Math.max(0, Math.floor(Number(o.res.joker[i]) || 0));
+    while (o.res.joker.length < 6) o.res.joker.push(0);
+    if (o.res.joker.length > 6) o.res.joker.length = 6;
     // v1.1.0: 리그 랭크 (v1.0.1 저장 = 랭크 없음 → 0 루키3리그). 깨진 값 방어
     var legacyRank = (o.rank === undefined || o.rank === null || o.rank === '' || !isFinite(Number(o.rank)));
     var rk = Math.floor(Number(o.rank));
@@ -1023,6 +1071,26 @@
     if (!uids || !uids.length) return;
     save.roster = save.roster.filter(function (c) { return uids.indexOf(c.uid) < 0; });
   }
+
+  /* ---- v1.2.0.5: 조커 카드 (save.res.joker[1..5]) · 홀로그램 큐브 ---- */
+  function jokerCount() {
+    if (!save || !save.res || !save.res.joker) return 0;
+    var t = 0;
+    for (var s = 1; s <= 5; s++) t += Math.max(0, Number(save.res.joker[s]) || 0);
+    return t;
+  }
+  // 조커 n장 사용 — 낮은 ★부터 소모. 소모 내역 배열 반환
+  function consumeJokers(n) {
+    var left = Math.max(0, Number(n) || 0), used = [], s;
+    if (!left || !save || !save.res || !save.res.joker) return used;
+    for (s = 1; s <= 5 && left > 0; s++) {
+      var have = Math.max(0, Number(save.res.joker[s]) || 0);
+      var take = Math.min(have, left);
+      if (take > 0) { save.res.joker[s] -= take; left -= take; used.push('★' + s + '×' + take); }
+    }
+    return used;
+  }
+  function cubeCount() { return Math.max(0, Math.floor(Number(save && save.res && save.res.cube) || 0)); }
 
   /* ---------------------------------------------------------------
      7. 라인업 / 세트덱 / 팀 전력
@@ -1223,24 +1291,29 @@
   /* ---------------------------------------------------------------
      8. 훈련 / 강화 / 한계 돌파 / 승급 액션
      --------------------------------------------------------------- */
-  function actTrainInsert(uid, sel) {
+  function actTrainInsert(uid, sel, allowJoker) {
     var c = findCard(uid); if (!c) return { ok: false, msg: '카드를 찾을 수 없습니다.' };
     var calc = cardCalc(c);
     if (c.trainLv >= calc.maxTrain) return { ok: false, msg: '훈련 최대 레벨입니다. 먼저 돌파하세요.' };
     if (c.trainExp >= calc.trainReq) return { ok: false, msg: '게이지가 가득 찼습니다. 먼저 레벨업하세요.' };
-    var n = 0, expGain = 0, s;
+    var n = 0, expGain = 0, s, needJoker = 0;
+    var useJk = allowJoker !== false;
     for (s = 1; s <= 5; s++) {
-      var use = Math.min(sel[s] || 0, save.res.tc[s] || 0);
-      if (use > 0) { n += use; expGain += use * TRAIN_CARD_EXP[s]; }
+      var want = Math.max(0, sel[s] || 0);
+      var use = Math.min(want, save.res.tc[s] || 0);
+      if (!useJk && want > use) want = use;
+      if (want > 0) { n += want; expGain += want * TRAIN_CARD_EXP[s]; needJoker += want - use; }
     }
     if (n <= 0) return { ok: false, msg: '훈련 카드를 선택해 주세요.' };
     if (n > TRAIN_MAX_PER_LV) return { ok: false, msg: '한 번에 최대 ' + TRAIN_MAX_PER_LV + '장까지 넣을 수 있습니다.' };
+    if (needJoker > jokerCount()) return { ok: false, msg: '조커 카드가 부족합니다. (필요 ' + needJoker + '장 · 보유 ' + jokerCount() + '장)' };
     for (s = 1; s <= 5; s++) save.res.tc[s] -= Math.min(sel[s] || 0, save.res.tc[s] || 0);
+    var jokerUsed = needJoker > 0 ? consumeJokers(needJoker) : [];
     var before = c.trainExp;
     c.trainExp = Math.min(calc.trainReq, before + expGain);
     var wasted = (before + expGain) - c.trainExp;
     saveGame();
-    return { ok: true, cards: n, expGain: expGain, wasted: wasted, full: c.trainExp >= calc.trainReq, trainExp: c.trainExp, req: calc.trainReq };
+    return { ok: true, cards: n, expGain: expGain, wasted: wasted, full: c.trainExp >= calc.trainReq, trainExp: c.trainExp, req: calc.trainReq, jokerUsed: needJoker, jokerList: jokerUsed };
   }
 
   function actTrainLevelUp(uid) {
@@ -1286,10 +1359,15 @@
 
   function enhPreview(c, sel) {
     var calc = cardCalc(c);
-    var count = 0, bonus = 0, dupCount = 0, s, i;
+    var count = 0, bonus = 0, dupCount = 0, needJoker = 0, s, i;
+    var allowJk = !!sel.joker;
     for (s = 1; s <= 5; s++) {
-      var n = Math.min(sel.cards[s] || 0, save.res.hc[s] || 0);
-      count += n; bonus += n * ENH_CARD_BONUS[s];
+      var want = Math.max(0, sel.cards[s] || 0);
+      var owned = save.res.hc[s] || 0;
+      if (!allowJk && want > owned) want = owned;
+      var jk = Math.max(0, want - owned);
+      needJoker += jk;
+      count += want; bonus += want * ENH_CARD_BONUS[s];
     }
     var seen = {};
     for (i = 0; i < sel.dups.length; i++) {
@@ -1303,11 +1381,13 @@
     }
     var failBonus = Math.min(ENH_FAIL_CAP, (c.failStreak || 0) * ENH_FAIL_BONUS);
     var baseRate = c.enh < ENH_RATE_BASE.length ? ENH_RATE_BASE[c.enh] : 0;
+    var jt = jokerCount();
     return {
       count: count, bonus: bonus, failBonus: failBonus, base: baseRate,
       rate: Math.min(100, baseRate + bonus + failBonus),
       crit: Math.min(100, ENH_CRIT_BASE + dupCount * ENH_CRIT_DUP),
-      dupCount: dupCount, atMax: c.enh >= calc.maxEnh, maxEnh: calc.maxEnh
+      dupCount: dupCount, atMax: c.enh >= calc.maxEnh, maxEnh: calc.maxEnh,
+      needJoker: needJoker, jokerTotal: jt, jokerOk: needJoker <= jt
     };
   }
 
@@ -1317,8 +1397,10 @@
     if (c.enh >= calc.maxEnh) return { ok: false, msg: calc.maxEnh < ENH_MAX_HARD ? '최대 강화(+' + calc.maxEnh + ') 도달 — 한계 돌파가 필요합니다.' : '최대 강화 +10 달성!' };
     var pv = enhPreview(c, sel);
     if (pv.count < 1) return { ok: false, msg: '강화 재료를 1장 이상 넣어 주세요.' };
+    if (!pv.jokerOk) return { ok: false, msg: '조커 카드가 부족합니다. (필요 ' + pv.needJoker + '장 · 보유 ' + pv.jokerTotal + '장)' };
     // 재료 소비
     for (var s = 1; s <= 5; s++) save.res.hc[s] -= Math.min(sel.cards[s] || 0, save.res.hc[s] || 0);
+    if (pv.needJoker > 0) consumeJokers(pv.needJoker);
     var usedDups = [], seen = {};
     for (var i = 0; i < sel.dups.length; i++) {
       var du = sel.dups[i];
@@ -1472,35 +1554,24 @@
     var row2 = pool[randInt(pool.length)];
     return { id: row2.id, seasonKey: seasonKey, type: 'season', star: star };
   }
-  function drawBest5() {
-    if (!DATA.best5Pool.length) return null;
-    var e = DATA.best5Pool[randInt(DATA.best5Pool.length)];
-    return { id: e.id, seasonKey: e.seasonKey, type: 'best5', star: 5 };
-  }
-  // v1.2.0: 국대 스카우트 — 국대 풀(모두 ★5) 중 1장, 베스트 시즌 행 기준
-  function drawNational() {
-    if (!DATA.nationalPool.length) return null;
-    var e = DATA.nationalPool[randInt(DATA.nationalPool.length)];
-    return { id: e.id, seasonKey: e.seasonKey, type: 'national', star: 5 };
-  }
+  // v1.2.0.4·v1.2.0.5: 국대 스카우트 · BEST5 스카우트 삭제 (국가대표 소집 · BEST5 영입 전용 메뉴로 분리)
   function scoutModeName(mode) {
-    return mode === 'live' ? '라이브' : (mode === 'season' ? '시즌' : (mode === 'national' ? '국대' : 'BEST5'));
+    return mode === 'season' ? '시즌' : '라이브';
   }
 
   function actScout(mode, n) {
+    if (mode !== 'live' && mode !== 'season') return { ok: false, msg: '알 수 없는 스카우트입니다.', items: [] };
     var cfg = SCOUT[mode];
     if (!cfg) return { ok: false, msg: '알 수 없는 스카우트입니다.', items: [] };
     n = n >= 10 ? 10 : 1;
     var cost = n >= 10 ? cfg.cost10 : cfg.cost1;
     if (save.res.cash < cost) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(cost) + ')', items: [] };
-    if (mode === 'best5' && !DATA.best5Pool.length) return { ok: false, msg: 'BEST5 풀이 비어 있습니다.', items: [] };
-    if (mode === 'national' && !DATA.nationalPool.length) return { ok: false, msg: '국대 풀이 비어 있습니다.', items: [] };
     save.res.cash -= cost;
     save.career.scouts = (save.career.scouts || 0) + 1;
     var seasonKey = mode === 'season' ? resolveSeasonPick() : null;
     var items = [];
     for (var i = 0; i < n; i++) {
-      var def = mode === 'live' ? drawLive() : (mode === 'season' ? drawSeason(seasonKey) : (mode === 'best5' ? drawBest5() : drawNational()));
+      var def = mode === 'live' ? drawLive() : drawSeason(seasonKey);
       if (!def) break;
       var added = addCard(def.id, def.seasonKey, def.type, def.star);
       items.push({ uid: added.card.uid, isNew: added.isNew, id: def.id, seasonKey: def.seasonKey, type: def.type, star: def.star });
@@ -1611,6 +1682,7 @@
     if (r.posPick) { save.res.posPick += r.posPick; got.push('포지션 선택권 ×' + r.posPick); }
     if (r.best5Pack) { save.res.best5Pack += r.best5Pack; got.push('BEST5 선택팩 ×' + r.best5Pack); }
     if (r.fiveStarTicket) { save.res.fiveStarTicket += r.fiveStarTicket; got.push('5성 선수 선택권 ×' + r.fiveStarTicket); }
+    if (r.cube) { save.res.cube = (save.res.cube || 0) + r.cube; got.push('💠 홀로그램 큐브 ×' + r.cube); }
     return got;
   }
   function passRewardText(r) {
@@ -1628,6 +1700,7 @@
     if (r.posPick) parts.push('포지션 선택권 ×' + r.posPick);
     if (r.best5Pack) parts.push('BEST5 선택팩 ×' + r.best5Pack);
     if (r.fiveStarTicket) parts.push('5성 선수 선택권 ×' + r.fiveStarTicket);
+    if (r.cube) parts.push('💠 홀로그램 큐브 ×' + r.cube);
     return parts.join(' + ');
   }
   function buyPass(kind) {
@@ -1722,6 +1795,246 @@
     var added = addCard(hit.id, hit.seasonKey, 'best5', 5);
     saveGame();
     return { ok: true, uid: added.card.uid, isNew: added.isNew, entry: hit };
+  }
+
+  /* ---------------------------------------------------------------
+     9-d. 국가대표 소집 (v1.2.0.4) · BEST5 영입 · 상점 · 조커 (v1.2.0.5)
+     --------------------------------------------------------------- */
+  function sortBaseCards(arr) {
+    var starters = starterUidMap();
+    arr.sort(function (a, b) {
+      var sa = starters[a.uid] !== undefined ? 1 : 0, sb = starters[b.uid] !== undefined ? 1 : 0;
+      if (sa !== sb) return sa - sb;
+      var oa = cardCalc(a).ovr, ob = cardCalc(b).ovr;
+      if (oa !== ob) return oa - ob;
+      return a.uid < b.uid ? -1 : 1;
+    });
+    return arr;
+  }
+  // 베이스 카드: 그 선수의 국대가 아닌 보유 카드 (비선발 → 낮은 OVR 먼저)
+  function baseCardsOfPlayer(id) {
+    var out = [], i;
+    if (!save) return out;
+    for (i = 0; i < save.roster.length; i++) {
+      var c = save.roster[i];
+      if (String(c.id) === String(id) && c.type !== 'national') out.push(c);
+    }
+    return sortBaseCards(out);
+  }
+  function ownsNationalCard(id) {
+    if (!save) return false;
+    for (var i = 0; i < save.roster.length; i++) if (String(save.roster[i].id) === String(id) && save.roster[i].type === 'national') return true;
+    return false;
+  }
+  // BEST5 베이스 카드: 그 BEST5의 선수 id + 시즌 seasonKey 일치 (BEST5·국대 제외)
+  function baseCardsOfBest5(entry) {
+    var out = [], i;
+    if (!save) return out;
+    for (i = 0; i < save.roster.length; i++) {
+      var c = save.roster[i];
+      if (String(c.id) === String(entry.id) && c.seasonKey === entry.seasonKey && c.type !== 'best5' && c.type !== 'national') out.push(c);
+    }
+    return sortBaseCards(out);
+  }
+  function ownsBest5Card(entry) {
+    if (!save) return false;
+    for (var i = 0; i < save.roster.length; i++) {
+      var c = save.roster[i];
+      if (String(c.id) === String(entry.id) && c.seasonKey === entry.seasonKey && c.type === 'best5') return true;
+    }
+    return false;
+  }
+  function best5KeyOf(e) { return String(e.id) + '|' + e.seasonKey; }
+  function findNationalEntry(id) {
+    for (var i = 0; i < DATA.nationalPool.length; i++) if (String(DATA.nationalPool[i].id) === String(id)) return DATA.nationalPool[i];
+    return null;
+  }
+  function findBest5Entry(key) {
+    for (var i = 0; i < DATA.best5Pool.length; i++) if (best5KeyOf(DATA.best5Pool[i]) === key) return DATA.best5Pool[i];
+    return null;
+  }
+  // ★ 일치 재료 카드 후보 (국대 카드 제외 · 제외 uid 제외 · 비선발 → 낮은 OVR 순)
+  function matCandidates(star, excludeUids) {
+    var starters = starterUidMap(), out = [], i;
+    if (!save) return out;
+    var ex = excludeUids || [];
+    for (i = 0; i < save.roster.length; i++) {
+      var c = save.roster[i];
+      if (c.star !== star || c.type === 'national') continue;
+      if (ex.indexOf(c.uid) >= 0) continue;
+      out.push({ card: c, calc: cardCalc(c), starter: starters[c.uid] !== undefined });
+    }
+    out.sort(function (a, b) {
+      if (a.starter !== b.starter) return a.starter ? 1 : -1;
+      if (a.calc.ovr !== b.calc.ovr) return a.calc.ovr - b.calc.ovr;
+      return a.card.uid < b.card.uid ? -1 : 1;
+    });
+    return out;
+  }
+  function cleanMatSel(uids, star, excludeUids) {
+    var out = [];
+    if (!(uids instanceof Array)) return out;
+    for (var i = 0; i < uids.length; i++) {
+      var c = findCard(uids[i]);
+      if (!c || c.star !== star || c.type === 'national') continue;
+      if (excludeUids && excludeUids.indexOf(c.uid) >= 0) continue;
+      if (out.indexOf(c.uid) >= 0) continue;
+      out.push(c.uid);
+    }
+    return out;
+  }
+
+  function nationalStatus(entry) {
+    var sel = ui.nationalSel;
+    var bases = baseCardsOfPlayer(entry.id);
+    var base = null, i;
+    for (i = 0; i < bases.length; i++) if (bases[i].uid === sel.baseUid) base = bases[i];
+    if (!base && bases.length) { sel.baseUid = bases[0].uid; base = bases[0]; }
+    if (!base) sel.baseUid = '';
+    var ex = base ? [base.uid] : [];
+    sel.mat4 = cleanMatSel(sel.mat4, 4, ex);
+    sel.mat3 = cleanMatSel(sel.mat3, 3, ex);
+    if (sel.mat4.length > NATIONAL_COST.star4) sel.mat4 = sel.mat4.slice(0, NATIONAL_COST.star4);
+    if (sel.mat3.length > NATIONAL_COST.star3) sel.mat3 = sel.mat3.slice(0, NATIONAL_COST.star3);
+    var ptOk = save.res.pt >= NATIONAL_COST.pt;
+    var cashOk = save.res.cash >= NATIONAL_COST.cash;
+    var joker4 = Math.max(0, NATIONAL_COST.star4 - sel.mat4.length);
+    var joker3 = Math.max(0, NATIONAL_COST.star3 - sel.mat3.length);
+    var jokerNeed = joker4 + joker3;
+    var jokerTotal = jokerCount();
+    return {
+      entry: entry, bases: bases, base: base, mat4: sel.mat4, mat3: sel.mat3, ptOk: ptOk, cashOk: cashOk,
+      joker4: joker4, joker3: joker3, jokerNeed: jokerNeed, jokerTotal: jokerTotal, jokerOk: jokerNeed <= jokerTotal,
+      baseOk: !!base, ready: !!base && ptOk && cashOk && (jokerNeed <= jokerTotal)
+    };
+  }
+
+  function best5Status(entry) {
+    var sel = ui.best5Sel;
+    var bases = baseCardsOfBest5(entry);
+    var base = null, i;
+    for (i = 0; i < bases.length; i++) if (bases[i].uid === sel.baseUid) base = bases[i];
+    if (!base && bases.length) { sel.baseUid = bases[0].uid; base = bases[0]; }
+    if (!base) sel.baseUid = '';
+    var ex = base ? [base.uid] : [];
+    sel.mat3 = cleanMatSel(sel.mat3, 3, ex);
+    if (sel.mat3.length > BEST5_COST.star3) sel.mat3 = sel.mat3.slice(0, BEST5_COST.star3);
+    var ptOk = save.res.pt >= BEST5_COST.pt;
+    var cashOk = save.res.cash >= BEST5_COST.cash;
+    var cubeReq = best5CubeReqOf(entry.row.ovr);
+    var cubeHave = cubeCount();
+    var cubeOk = cubeHave >= cubeReq;
+    var joker3 = Math.max(0, BEST5_COST.star3 - sel.mat3.length);
+    var jokerTotal = jokerCount();
+    return {
+      entry: entry, bases: bases, base: base, mat3: sel.mat3, ptOk: ptOk, cashOk: cashOk,
+      cubeReq: cubeReq, cubeHave: cubeHave, cubeOk: cubeOk,
+      joker3: joker3, jokerTotal: jokerTotal, jokerOk: joker3 <= jokerTotal,
+      baseOk: !!base, ready: !!base && ptOk && cashOk && cubeOk && (joker3 <= jokerTotal)
+    };
+  }
+
+  // 자동 선택 (일반 재료 카드만 — 조커는 빈자리에 자동 대체)
+  function nationalAutoFill(entry) {
+    var st = nationalStatus(entry);
+    var ex = st.base ? [st.base.uid] : [];
+    if (st.mat4.length < NATIONAL_COST.star4) {
+      var c4 = matCandidates(4, ex.concat(st.mat3));
+      if (c4.length) st.mat4.push(c4[0].card.uid);
+    }
+    var c3 = matCandidates(3, ex.concat(st.mat4));
+    for (var i = 0; i < c3.length && st.mat3.length < NATIONAL_COST.star3; i++) st.mat3.push(c3[i].card.uid);
+    return st;
+  }
+  function best5AutoFill(entry) {
+    var st = best5Status(entry);
+    var ex = st.base ? [st.base.uid] : [];
+    var c3 = matCandidates(3, ex);
+    for (var i = 0; i < c3.length && st.mat3.length < BEST5_COST.star3; i++) st.mat3.push(c3[i].card.uid);
+    return st;
+  }
+
+  // 🇰🇷 국가대표 소집 실행 — 베이스 카드가 국대 ★5로 변신 (강화·훈련·스킬 유지)
+  function actNationalCall() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var entry = ui.nationalSel ? findNationalEntry(ui.nationalSel.id) : null;
+    if (!entry) return { ok: false, msg: '국가대표 후보를 먼저 선택해 주세요.' };
+    if (ownsNationalCard(entry.id)) return { ok: false, msg: '이미 국대 카드를 보유한 선수입니다. (소집 완료)' };
+    var st = nationalStatus(entry);
+    if (!st.baseOk) return { ok: false, msg: '베이스 카드(그 선수의 국대가 아닌 카드)가 필요합니다.' };
+    if (!st.ptOk) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(NATIONAL_COST.pt) + ')' };
+    if (!st.cashOk) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(NATIONAL_COST.cash) + ')' };
+    if (!st.jokerOk) return { ok: false, msg: '재료 카드 · 조커가 부족합니다. (조커 필요 ' + st.jokerNeed + '장 · 보유 ' + st.jokerTotal + '장)' };
+    save.res.pt -= NATIONAL_COST.pt;
+    save.res.cash -= NATIONAL_COST.cash;
+    removeCardsByUids(st.mat4.concat(st.mat3));
+    var usedJ = st.jokerNeed > 0 ? consumeJokers(st.jokerNeed) : [];
+    var base = findCard(st.base.uid);
+    if (!base) return { ok: false, msg: '베이스 카드를 찾을 수 없습니다.' };
+    base.type = 'national';
+    base.star = 5;
+    var dk = dexKey(base.id, base.seasonKey, 'national');
+    if (save.dex.indexOf(dk) < 0) save.dex.push(dk);
+    repairLineup();
+    saveGame();
+    return { ok: true, uid: base.uid, entry: entry, name: entry.name, jokerUsed: st.jokerNeed, jokerList: usedJ, mats: st.mat4.length + st.mat3.length };
+  }
+
+  // ⭐ BEST5 영입 실행 — 베이스 카드가 BEST5 ★5로 변신
+  function actBest5Recruit() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var entry = ui.best5Sel ? findBest5Entry(ui.best5Sel.key) : null;
+    if (!entry) return { ok: false, msg: 'BEST5 후보를 먼저 선택해 주세요.' };
+    if (ownsBest5Card(entry)) return { ok: false, msg: '이미 이 시즌의 BEST5 카드를 보유한 선수입니다. (영입 완료)' };
+    var st = best5Status(entry);
+    if (!st.baseOk) return { ok: false, msg: '베이스 카드(같은 선수 · 같은 시즌 카드)가 필요합니다.' };
+    if (!st.cubeOk) return { ok: false, msg: '홀로그램 큐브가 부족합니다. (필요 💠' + st.cubeReq + ' · 보유 💠' + st.cubeHave + ')' };
+    if (!st.ptOk) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(BEST5_COST.pt) + ')' };
+    if (!st.cashOk) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(BEST5_COST.cash) + ')' };
+    if (!st.jokerOk) return { ok: false, msg: '재료 카드 · 조커가 부족합니다. (조커 필요 ' + st.joker3 + '장 · 보유 ' + st.jokerTotal + '장)' };
+    save.res.pt -= BEST5_COST.pt;
+    save.res.cash -= BEST5_COST.cash;
+    save.res.cube -= st.cubeReq;
+    removeCardsByUids(st.mat3);
+    var usedJ = st.joker3 > 0 ? consumeJokers(st.joker3) : [];
+    var base = findCard(st.base.uid);
+    if (!base) return { ok: false, msg: '베이스 카드를 찾을 수 없습니다.' };
+    base.type = 'best5';
+    base.star = 5;
+    var dk = dexKey(base.id, base.seasonKey, 'best5');
+    if (save.dex.indexOf(dk) < 0) save.dex.push(dk);
+    repairLineup();
+    saveGame();
+    return { ok: true, uid: base.uid, entry: entry, name: entry.name, jokerUsed: st.joker3, jokerList: usedJ, cubeUsed: st.cubeReq, mats: st.mat3.length };
+  }
+
+  // 🛒 상점 구매
+  function actShopBuy(itemId, qty) {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var item = shopItemById(itemId);
+    if (!item) return { ok: false, msg: '알 수 없는 상품입니다.' };
+    qty = clamp(Math.floor(Number(qty) || 1), 1, 99);
+    var cost = item.price * qty;
+    if (item.cur === 'pt') {
+      if (save.res.pt < cost) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(cost) + ')' };
+      save.res.pt -= cost;
+    } else {
+      if (save.res.cash < cost) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(cost) + ')' };
+      save.res.cash -= cost;
+    }
+    if (item.cat === 'joker') {
+      save.res.joker[item.star] = (save.res.joker[item.star] || 0) + qty;
+    } else if (item.id === 'cube') {
+      save.res.cube = (save.res.cube || 0) + qty;
+    } else if (item.id.charAt(0) === 't' && item.id.charAt(1) === 'c') {
+      save.res.tc[Number(item.id.charAt(2))] += qty;
+    } else if (item.id.charAt(0) === 'h' && item.id.charAt(1) === 'c') {
+      save.res.hc[Number(item.id.charAt(2))] += qty;
+    } else {
+      save.res[item.id] = (save.res[item.id] || 0) + qty;
+    }
+    saveGame();
+    return { ok: true, item: item, qty: qty, cost: cost, cur: item.cur };
   }
 
   /* ---------------------------------------------------------------
@@ -1853,7 +2166,11 @@
     tab: 'home', posFilter: 'ALL', typeFilter: 'ALL', sortBy: 'ovr', rosterLimit: 48,
     onboardName: '', onboardTeam: null, loadNotice: null, helpTab: 'guide',
     modal: null, confirmBack: null, afterClose: null,
-    trainSel: [0, 0, 0, 0, 0, 0], enhSel: { cards: [0, 0, 0, 0, 0, 0], dups: [] }, lbSel: { lc: 0, dups: [] },
+    trainSel: [0, 0, 0, 0, 0, 0], enhSel: { cards: [0, 0, 0, 0, 0, 0], dups: [], joker: false }, lbSel: { lc: 0, dups: [] },
+    trainJoker: false,
+    nationalSel: { id: null, baseUid: '', mat4: [], mat3: [] }, natFilter: 'all',
+    best5Sel: { key: null, baseUid: '', mat3: [] }, b5Filter: 'owned',
+    shopQty: {},
     lastTrain: null, lastEnh: null, enhLog: [], lastPromo: null,
     scoutMode: 'live', seasonPick: 'random', scoutResult: null,
     dataError: null, booted: false
@@ -1861,7 +2178,8 @@
 
   function resetDetailState() {
     ui.trainSel = [0, 0, 0, 0, 0, 0];
-    ui.enhSel = { cards: [0, 0, 0, 0, 0, 0], dups: [] };
+    ui.enhSel = { cards: [0, 0, 0, 0, 0, 0], dups: [], joker: false };
+    ui.trainJoker = false;
     ui.lbSel = { lc: 0, dups: [] };
     ui.lastTrain = null; ui.lastEnh = null; ui.enhLog = []; ui.lastPromo = null;
   }
@@ -1929,7 +2247,7 @@
 
   // v1.1.2: 모달을 다시 그릴 때 스크롤 위치 유지 — 모달 세션 안에서 모달별 스크롤을 기억하고,
   // 새 모달(키가 바뀐 모달)은 맨 위부터 시작한다.
-  var MODAL_SCROLL_SEL = '.sheet-body, .enh-log, .best5-grid, .gift-grid, .table-wrap, .rank-ladder, [data-scroll]';
+  var MODAL_SCROLL_SEL = '.sheet-body, .enh-log, .best5-grid, .gift-grid, .table-wrap, .rank-ladder, .rc-cand-list, .mat-pick-list, [data-scroll]';
   var modalScrollMem = {};
   function modalKeyOf(m) {
     if (!m) return '';
@@ -2141,6 +2459,7 @@
     var tc = byId('hdTc'); if (tc) tc.textContent = sumArr(save.res.tc, 1) + '장';
     var hc = byId('hdHc'); if (hc) hc.textContent = sumArr(save.res.hc, 1) + '장';
     var it = byId('hdItems'); if (it) it.textContent = itemCount() + '개';
+    var cb = byId('hdCube'); if (cb) cb.textContent = fmtInt(cubeCount());
     var hr = byId('hdRank'); if (hr) hr.textContent = curRankInfo().name;
   }
 
@@ -2173,7 +2492,9 @@
     else if (ui.tab === 'lineup') v.innerHTML = lineupHTML();
     else if (ui.tab === 'scout') v.innerHTML = scoutHTML();
     else if (ui.tab === 'league') v.innerHTML = leagueHTML();
-    else v.innerHTML = eventHTML();
+    else if (ui.tab === 'shop') v.innerHTML = shopHTML();
+    else if (ui.tab === 'event') v.innerHTML = eventHTML();
+    else { ui.tab = 'home'; v.innerHTML = homeHTML(); }
     if (!keepScroll) global.scrollTo(0, 0);
   }
 
@@ -2233,6 +2554,18 @@
         + '<button type="button" class="btn btn-gold btn-lg btn-block" data-act="use-five-star">⭐ 5성 선수 선택하러 가기 →</button></section>';
     }
 
+    // --- 🏛 특별 영입 (v1.2.0.4·v1.2.0.5: 국가대표 소집 · BEST5 영입)
+    var natDone = 0, natReady = 0;
+    for (i = 0; i < DATA.nationalPool.length; i++) {
+      var ne = DATA.nationalPool[i];
+      if (ownsNationalCard(ne.id)) natDone++;
+      else if (baseCardsOfPlayer(ne.id).length) natReady++;
+    }
+    h += '<section class="panel recruit-panel"><div class="sec-head"><h2>🏛 특별 영입</h2><span class="sec-sub">국가대표 소집 · BEST5 영입</span></div>'
+      + '<p class="hint">베이스 카드와 재료를 모아 <b>🇰🇷 국대 ★5</b> · <b>⭐ BEST5 ★5</b> 카드로 변신시킵니다. — 🇰🇷 소집 완료 <b>' + natDone + '</b>명 · 베이스 카드 보유 <b>' + natReady + '</b>명</p>'
+      + '<div class="btn-row"><button type="button" class="btn btn-outline btn-lg" data-act="open-national">🇰🇷 국가대표 소집</button>'
+      + '<button type="button" class="btn btn-outline btn-lg" data-act="open-best5">⭐ BEST5 영입</button></div></section>';
+
     // --- 가이드 미션 미니 카드
     var gProg = guideProgress(), gClaim = guideClaimable();
     h += '<section class="panel guide-mini' + (gClaim > 0 ? ' has' : '') + '">'
@@ -2287,6 +2620,8 @@
       + '<button type="button" class="res-cell" data-act="open-res"><small>자금 ₩</small><b>' + fmtCash(save.res.cash) + '</b></button>'
       + '<button type="button" class="res-cell" data-act="open-res"><small>훈련 카드</small><b>' + sumArr(save.res.tc, 1) + '장</b><span>1★ ' + save.res.tc[1] + ' · 2★ ' + save.res.tc[2] + ' · 3★ ' + save.res.tc[3] + '</span></button>'
       + '<button type="button" class="res-cell" data-act="open-res"><small>강화 카드</small><b>' + sumArr(save.res.hc, 1) + '장</b><span>1★ ' + save.res.hc[1] + ' · 2★ ' + save.res.hc[2] + ' · 3★ ' + save.res.hc[3] + '</span></button>'
+      + '<button type="button" class="res-cell" data-act="open-res"><small>💠 홀로그램 큐브</small><b>' + fmtInt(cubeCount()) + '개</b><span>BEST5 영입 재료</span></button>'
+      + '<button type="button" class="res-cell" data-act="open-res"><small>🃏 조커 카드</small><b>' + jokerCount() + '장</b><span>★1 ' + save.res.joker[1] + ' · ★2 ' + save.res.joker[2] + ' · ★3 ' + save.res.joker[3] + ' · ★4 ' + save.res.joker[4] + ' · ★5 ' + save.res.joker[5] + '</span></button>'
       + '<button type="button" class="res-cell" data-act="open-res"><small>아이템 · 티켓</small><b>' + itemCount() + '개</b><span>스카우트권 ' + (save.res.scoutTicket || 0) + ' · 포지션권 ' + (save.res.posPick || 0) + ' · 영입권 ' + (save.res.playerPick || 0) + ' · BEST5팩 ' + (save.res.best5Pack || 0) + ' · 5성권 ' + (save.res.fiveStarTicket || 0) + '</span></button>'
       + '</div></section>';
 
@@ -2334,7 +2669,11 @@
     for (i = 0; i < save.roster.length; i++) { var pk = save.roster[i].id; if (!seen[pk]) { seen[pk] = 1; uniquePlayers++; } }
 
     var h = '';
-    h += '<section class="page-head"><h1>선수단</h1><p class="page-sub">카드 <b>' + totalCards + '장</b> · 선수 <b>' + uniquePlayers + '명</b> · 필터 결과 <b>' + list.length + '장</b></p></section>';
+    h += '<section class="page-head"><div class="page-head-row"><h1>선수단</h1>'
+      + '<div class="recruit-btns">'
+      + '<button type="button" class="btn btn-gold btn-sm" data-act="open-national">🇰🇷 국가대표 소집</button>'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="open-best5">⭐ BEST5 영입</button>'
+      + '</div></div><p class="page-sub">카드 <b>' + totalCards + '장</b> · 선수 <b>' + uniquePlayers + '명</b> · 필터 결과 <b>' + list.length + '장</b> · 🃏 조커 <b>' + jokerCount() + '장</b>(별도 재화 · 선수단 목록에 나오지 않음)</p></section>';
     h += '<div class="filterbar">';
     h += '<div class="chiprow" aria-label="포지션 필터">';
     var posOpts = [['ALL', '전체'], ['G', '가드 G'], ['F', '포워드 F'], ['C', '센터 C']];
@@ -2468,9 +2807,10 @@
 
   function scoutHTML() {
     var mode = ui.scoutMode;
+    if (mode !== 'live' && mode !== 'season') mode = 'live';
     var h = '';
     h += '<section class="page-head"><h1>스카우트</h1><p class="page-sub">자금으로 카드를 뽑습니다 · 보유 자금 <b>₩ ' + fmtCash(save.res.cash) + '</b></p></section>';
-    h += '<div class="segbar segbar-4">' + segBtn('live', '🎟 라이브') + segBtn('season', '📅 시즌') + segBtn('national', '🇰🇷 국대') + segBtn('best5', '⭐ BEST5') + '</div>';
+    h += '<div class="segbar">' + segBtn('live', '🎟 라이브') + segBtn('season', '📅 시즌') + '</div>';
 
     if (mode === 'live') {
       var lc = SCOUT.live;
@@ -2484,7 +2824,7 @@
       h += '<p class="hint center">10회 스카우트는 1회×10보다 10% 할인!</p>';
       if ((save.res.scoutTicket || 0) > 0) h += '<button type="button" class="btn btn-ghost btn-lg btn-block" data-act="use-scout-ticket">🎫 스카우트권 사용 (보유 ' + save.res.scoutTicket + '장 · 무료 1회)</button>';
       h += '</section>';
-    } else if (mode === 'season') {
+    } else {
       var sc = SCOUT.season;
       h += '<section class="panel">';
       h += '<h2 class="sec-title">시즌 스카우트 <span class="pill">무작위 30시즌</span></h2>';
@@ -2494,33 +2834,11 @@
         + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="season" data-n="10">🎲 무작위 시즌 10회 스카우트 <small>₩ ' + fmtCash(sc.cost10) + '</small></button></div>';
       h += '<p class="hint center">연도 선택 없이 누르면 30개 시즌 중 무작위로 뽑힌 한 시즌에서 카드를 뽑습니다 · 10회 10% 할인!</p>';
       h += '</section>';
-    } else if (mode === 'national') {
-      var nc = SCOUT.national;
-      var npool = DATA.nationalPool || [];
-      h += '<section class="panel national-panel">';
-      h += '<h2 class="sec-title">🇰🇷 국대 스카우트 <span class="pill">국대 선수 ' + npool.length + '명</span></h2>';
-      h += '<p class="hint">실제 국가대표(태극마크) 선발 이력이 있는 선수만 모은 풀 — <b>국대 선수 ' + npool.length + '명</b> 중 1장, <b>전원 국대 ★5</b>! 각 선수의 대표 베스트 시즌 기록이 기준입니다. (능력치 ×1.05 · 최대 훈련 10 · 강화 +5까지 하락 보호 · 승급 불가)</p>';
-      h += ratesHTML('등급 확률', [['국대 ★5', 100, '#ff3b4e']]);
-      if (npool.length) {
-        h += '<details class="nat-list"><summary>🇰🇷 국대 명단 (' + npool.length + '명) 보기</summary><div class="nat-chips">';
-        for (var ni = 0; ni < npool.length; ni++) h += '<span class="nat-chip" title="' + esc(npool[ni].note) + '">' + esc(npool[ni].name) + ' <small>' + esc(npool[ni].seasonLabel) + '</small></span>';
-        h += '</div></details>';
-      }
-      h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="scout" data-mode="national" data-n="1">1회 스카우트 <small>₩ ' + fmtCash(nc.cost1) + '</small></button>'
-        + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="national" data-n="10">10회 스카우트 <small>₩ ' + fmtCash(nc.cost10) + '</small></button></div>';
-      h += '<p class="hint center">희귀 · 고가 풀 · 10회 10% 할인!</p>';
-      h += '</section>';
-    } else {
-      var bc = SCOUT.best5;
-      h += '<section class="panel best5-panel">';
-      h += '<h2 class="sec-title">⭐ BEST5 스카우트 <span class="pill">152장</span></h2>';
-      h += '<p class="hint">KBL 정규리그 <b>베스트 5 실제 수상자</b>만 모은 풀 — 1997 ~ 2025–26, 30시즌 152장. <b>전원 BEST5 ★5</b> 카드! (능력치 ×1.05, 최대 훈련 10, 강화 +3까지 하락 보호)</p>';
-      h += ratesHTML('등급 확률', [['BEST5 ★5', 100, '#ff4d5e']]);
-      h += '<div class="btn-row"><button type="button" class="btn btn-primary btn-lg" data-act="scout" data-mode="best5" data-n="1">1회 스카우트 <small>₩ ' + fmtCash(bc.cost1) + '</small></button>'
-        + '<button type="button" class="btn btn-gold btn-lg" data-act="scout" data-mode="best5" data-n="10">10회 스카우트 <small>₩ ' + fmtCash(bc.cost10) + '</small></button></div>';
-      h += '<p class="hint center">희귀 · 고가 풀 · 10회 10% 할인!</p>';
-      h += '</section>';
     }
+
+    h += '<section class="panel notice-panel"><p class="hint">🇰🇷 <b>국가대표</b>는 스카우트가 아니라 <b>「국가대표 소집」</b>으로만 획득합니다 (선수단 상단 · 홈). ⭐ <b>BEST5</b>도 <b>「BEST5 영입」</b> 전용 절차로 영입합니다 (선수단 상단 · 홈).</p>'
+      + '<div class="btn-row"><button type="button" class="btn btn-outline btn-sm" data-act="open-national">🇰🇷 국가대표 소집</button>'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="open-best5">⭐ BEST5 영입</button></div></section>';
 
     if (ui.scoutResult) h += scoutResultHTML(ui.scoutResult);
     return h;
@@ -2846,6 +3164,10 @@
       + '<div class="res-line"><span>🏅 BEST5 선택팩</span><b>' + (r.best5Pack || 0) + '장</b><small>그 팀 역대 BEST5 수상자 1인 → BEST5 ★5</small></div>'
       + '<div class="res-line"><span>⭐ 5성 선수 선택권</span><b>' + (r.fiveStarTicket || 0) + '장</b><small>루키 3리그 우승 보상 — 6인 중 1명 → 라이브 ★5</small></div>'
       + '</div>';
+    h += '<div class="res-block"><h3>💠 홀로그램 큐브 · 🃏 조커 카드</h3>'
+      + '<div class="res-line"><span>💠 홀로그램 큐브</span><b>' + fmtInt(cubeCount()) + '개</b><small>BEST5 영입 재료 — 주간 패스 7일차 ×1 · 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2 · 상점</small></div>';
+    for (var js = 1; js <= 5; js++) h += '<div class="res-line sm"><span><i class="starc s' + js + '">★' + js + '</i> 조커 카드</span><b>' + (r.joker[js] || 0) + '장</b><small>OVR ? · 어떤 카드든 1장 대체 (경기 출전·라인업 불가)</small></div>';
+    h += '</div>';
     h += '<div class="res-block"><h3>티켓 사용</h3><div class="ticket-use">'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="use-five-star"' + ((r.fiveStarTicket || 0) > 0 ? '' : ' disabled') + '>⭐ 5성 선수 선택권 사용</button>'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="use-scout-ticket"' + ((r.scoutTicket || 0) > 0 ? '' : ' disabled') + '>🎫 스카우트권 사용</button>'
@@ -2877,8 +3199,11 @@
     h += '<h3>⚒ 강화</h3><p>강화 카드(★1 +2%p / ★2 +4%p / ★3 +7%p / ★4 +10%p / ★5 +15%p)를 최대 10장 넣고 강화합니다. 기본 확률: +0→1 95% / +1→2 90% / +2→3 85% / +3→4 80% / +4→5 70% / +5→6 60% / +6→7 50% / +7→8 40% / +8→9 30% / +9→10 25%.<br>실패하면 다음 확률 +3%p 누적(최대 +10%p). 성공 시 강화 +1, 능력치 총 +2(0.5 단위, 잠재 능력치 가중) 상승. <b>강화 크리티컬</b> 기본 5% + 동일 선수 카드 1장당 +10%p → 성공 시 +2 강화.<br>실패 하락: 보호 구간을 넘으면 1~2단계 하락(보호 구간 아래로는 내려가지 않음). 스킬 레벨은 강화 +3·+5·+7·+9에서 +1.</p>';
     h += '<h3>🔓 한계 돌파</h3><p>최대 강화(+5)에 도달하면 같은 선수 카드 또는 <b>한계 돌파 카드</b>(2,000 EXP)로 경험치를 채워 최대 강화 +1 (최대 +10). 요구 경험치: ★1 200 / ★2 400 / ★3 1,000 / ★4 2,000 / ★5 3,000, 단 9→10 구간은 2배(★5 기준 6,000). 같은 선수 카드 재료는 그 카드의 ★ 경험치 (★1 200 … ★5 3,000).</p>';
     h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타·국대)는 성급 고정으로 승급 불가.</p>';
-    h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩800만 / 10회 ₩6,400만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩800만 / 10회 ₩6,400만 — 30개 시즌 중 무작위(균등)로 한 시즌을 뽑아 카드 지급, 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><b>🇰🇷 국대</b> 1회 ₩3,000만 / 10회 ₩2억 7,000만 — 실제 국가대표 선발 이력이 있는 국대 선수 ' + DATA.nationalPool.length + '명 풀, 전원 국대 ★5 (각 선수의 베스트 시즌 기록 기준).<br><b>BEST5</b> 1회 ₩2,500만 / 10회 ₩2억 2,000만 — 실제 베스트 5 수상자 152장, 전원 ★5 BEST5.</p>';
-    h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장씩).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
+    h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩800만 / 10회 ₩6,400만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩800만 / 10회 ₩6,400만 — 30개 시즌 중 무작위(균등)로 한 시즌을 뽑아 카드 지급, 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><small class="dim">v1.2.0.4·v1.2.0.5: 국대 · BEST5 스카우트는 없어졌습니다 — 🇰🇷 국대는 <b>국가대표 소집</b>, ⭐ BEST5는 <b>BEST5 영입</b>으로만 획득합니다 (선수단 상단 · 홈).</small></p>';
+    h += '<h3>🇰🇷 국가대표 소집</h3><p><b>선수단 상단 · 홈</b>의 <b>「🇰🇷 국가대표 소집」</b>에서 국대 후보 ' + DATA.nationalPool.length + '명 중 1명을 고르고 <b>베이스 카드 1장</b>(그 선수의 국대가 아닌 보유 카드) + <b>P 50,000</b> + <b>₩5,000만</b> + <b>4★ 카드 1장(아무거나)</b> + <b>3★ 카드 5장(아무거나)</b>을 넣으면 베이스 카드가 <b>국대 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가)로 변신합니다. 강화 · 훈련 레벨 · 스킬은 그대로 유지됩니다. 이미 국대 카드를 가진 선수는 <b>소집 완료</b>. 국대 카드는 소집으로만 획득합니다.</p>';
+    h += '<h3>⭐ BEST5 영입</h3><p><b>선수단 상단 · 홈</b>의 <b>「⭐ BEST5 영입」</b>에서 역대 베스트 5 수상자 152장(선수 + 시즌) 중 1명을 고르고 <b>베이스 카드 1장</b>(그 BEST5의 <b>선수 id + 시즌</b>이 일치하는 보유 카드) + <b>💠 홀로그램 큐브 N개</b>(그 선수 시즌 OVR 기준: 74 이하 1 · 75~79 2 · 80~84 3 · 85~89 4 · 90 이상 5개) + <b>P 30,000</b> + <b>₩5,000만</b> + <b>3★ 카드 10장(아무거나)</b>을 넣으면 베이스 카드가 <b>BEST5 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +3 보호 · 승급 불가)로 변신합니다.</p>';
+    h += '<h3>🛒 상점 · 🃏 조커 카드 · 💠 홀로그램 큐브</h3><p><b>상점</b> 탭에서 포인트·자금으로 <b>훈련 돌파권 · 한계 돌파 카드 · 훈련 재분배권 · 홀로그램 큐브(💠)</b>와 <b>훈련/강화 카드 2★·3★·4★</b>, <b>조커 카드 ★1~★5</b>를 수량을 골라 구매합니다(구매 확인 → 즉시 지급).<br><b>💠 홀로그램 큐브</b>는 BEST5 영입 재료 — 주간 패스 7일차 ×1, 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2, 상점에서 획득합니다.<br><b>🃏 조커 카드</b> — OVR <b>?</b> · 능력치 없음. <b>어떤 카드든 1장 대체</b>: 국가대표 소집 4★·3★ 자리 · BEST5 영입 3★ 자리(빈 자리 자동 대체), 훈련·강화 재료 자리(<b>「🃏 조커 사용」</b> 토글). ★ 등급과 무관하게 1장 = 아무 카드 1장. <b>경기 출전 · 라인업 등록 불가</b>.</p>';
+    h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장 + <b>💠 홀로그램 큐브 1개</b>.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장 + <b>💠 큐브 1개</b>, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장 + <b>💠 큐브 2개</b>).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
     h += '<h3>🤖 AI 난이도</h3><p>랭크가 높을수록 AI의 <b>카드 성급(★1→★5)</b> · <b>강화(+0→+10)</b> · <b>훈련(LV 0→25)</b> · <b>선발 평균 OVR(50대→90대)</b>이 함께 오릅니다. AI 선발 평균 OVR = AI 팀 잠재 평균 × ' + AI_POT_MULT + ' × 성급 계수(★1 0.70 → ★5 1.00, 랭크별로 매끄럽게 상승) + 강화×' + AI_ENH_OVR + ' + 훈련×' + AI_TRAIN_OVR + '. AI 팀 전력 = AI 선발 평균 OVR + 세트덱 15. 매 시즌 그 랭크의 난이도로 리셋됩니다(시즌 누적 성장 없음). 리그 탭 머리의 <b>🏆 리그 랭크 안내</b>(또는 도움말의 <b>🏆 리그 랭크</b> 탭)에서 현재·다음 랭크 난이도를 확인하세요.</p>';
     h += '<h3>⚔️ 리그 · 보상</h3><p>10팀 · 라운드당 5경기 · 팀당 라운드 수만큼 경기. 점수 모델: 81 ± (0.15 × 전력차 + 2.5 홈)/2 ± 노이즈. 승리: P 2,000 · ₩300만 · 훈련카드 1★4·2★2·3★1 · 강화카드 1★4·2★2·3★1 · 12% 희귀 아이템. 패배: 절반(4% 희귀).<br>시즌 종료 보상 — <b>랭크가 높을수록 커집니다</b>: 루키 3리그 우승 ₩5,000만 · P 20,000 · 돌파권 2 · 한계카드 3 · 재분배권 2 · 훈련/강화 카드(2★5·3★1) / 월드챔피언십 1리그 우승 ₩1억 750만 · P 43,000 · 돌파권 4 · 한계카드 6 · 재분배권 4 · 훈련/강화 카드(2★28·3★8·4★3). 2~4위·5위 이하도 랭크에 따라 같은 비율로 커집니다.<br><b>루키 3리그 우승 시 ⭐ 5성 선수 선택권 ×1</b> — 6인(배스·킹·워니·칸터·마레이·알루마) 중 1명을 라이브 ★5로 영입(홈·이벤트 탭에서 사용).</p>';
@@ -3157,6 +3482,361 @@
     return h;
   }
 
+  /* ---------------------------------------------------------------
+     22-b. 🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 연출 · 🛒 상점 (v1.2.0.4·v1.2.0.5)
+     --------------------------------------------------------------- */
+  function filterChip(act, val, label, cur) {
+    return '<button type="button" class="chip' + (cur === val ? ' on' : '') + '" data-act="' + act + '" data-val="' + val + '">' + label + '</button>';
+  }
+  function matChipHTML(uid, act, kind, on) {
+    var c = findCard(uid); if (!c) return '';
+    var calc = cardCalc(c);
+    return '<button type="button" class="mat-chip t-' + c.type + (on ? ' on' : '') + '" data-act="' + act + '" data-kind="' + kind + '" data-uid="' + c.uid + '">'
+      + '<b>' + esc(calc.src.name) + '</b><i>' + esc(typeName(c.type)) + ' ★' + c.star + '</i><span>' + calc.ovr + '</span></button>';
+  }
+  function reqRowHTML(ok, label, val, sub) {
+    return '<div class="req-row ' + (ok ? 'ok' : 'bad') + '"><span class="req-ico">' + (ok ? '✅' : '❌') + '</span>'
+      + '<span class="req-lab">' + label + (sub ? ' <small>' + sub + '</small>' : '') + '</span>'
+      + '<span class="req-val">' + val + '</span></div>';
+  }
+  function natMissingText(st) {
+    var miss = [];
+    if (!st.baseOk) miss.push('베이스 카드 없음');
+    if (!st.ptOk) miss.push('포인트 부족');
+    if (!st.cashOk) miss.push('자금 부족');
+    if (!st.jokerOk) miss.push('재료 카드·조커 부족 (조커 ' + st.jokerNeed + '장 필요 · 보유 ' + st.jokerTotal + '장)');
+    return miss.length ? '아직 부족: ' + miss.join(' · ') : '';
+  }
+  function best5MissingText(st) {
+    var miss = [];
+    if (!st.baseOk) miss.push('베이스 카드 없음');
+    if (!st.cubeOk) miss.push('💠 홀로그램 큐브 부족 (' + st.cubeReq + '개 필요 · 보유 ' + st.cubeHave + '개)');
+    if (!st.ptOk) miss.push('포인트 부족');
+    if (!st.cashOk) miss.push('자금 부족');
+    if (!st.jokerOk) miss.push('3★ 카드·조커 부족 (조커 ' + st.joker3 + '장 필요 · 보유 ' + st.jokerTotal + '장)');
+    return miss.length ? '아직 부족: ' + miss.join(' · ') : '';
+  }
+
+  function nationalPanelHTML(entry) {
+    var st = nationalStatus(entry);
+    var pv = makePreview(entry.id, entry.seasonKey, 'national', 5);
+    var pcalc = cardCalc(pv);
+    var h = '<div class="rc-panel">';
+    h += '<div class="rc-top">';
+    h += '<div class="rc-card">' + cardShellHTML(pv, pcalc, '', { cls: 'pcard-big', tag: '🇰🇷 국대', tagCls: 'is-ff' }) + '</div>';
+    h += '<div class="rc-info">';
+    h += '<div class="rc-name">' + esc(entry.name) + ' <span class="rc-flag">🇰🇷</span></div>';
+    h += '<div class="rc-meta">' + esc(entry.seasonLabel) + ' 베스트 시즌 · ' + esc(entry.row.pos) + ' · 시즌 OVR ' + entry.row.ovr + ' → 국대 ★5 OVR <b>' + pcalc.ovr + '</b></div>';
+    if (entry.note) h += '<p class="rc-note">🏅 ' + esc(entry.note) + '</p>';
+    h += '<p class="hint">베이스 카드가 <b>국대 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가)로 변신 — 강화 · 훈련 레벨 · 스킬 유지</p>';
+    h += '</div></div>';
+
+    h += '<div class="req-list">';
+    // 베이스 카드
+    h += '<div class="req-row ' + (st.baseOk ? 'ok' : 'bad') + '"><span class="req-ico">' + (st.baseOk ? '✅' : '❌') + '</span>'
+      + '<span class="req-lab">베이스 카드 <small>그 선수의 국대가 아닌 보유 카드 1장</small></span><span class="req-val">';
+    if (!st.bases.length) {
+      h += '<span class="req-none">없음 — 이 선수의 카드를 먼저 보유해야 합니다</span>';
+    } else {
+      for (var i = 0; i < st.bases.length; i++) {
+        var b = st.bases[i], bc = cardCalc(b);
+        h += '<button type="button" class="mat-chip t-' + b.type + (b.uid === st.base.uid ? ' on' : '') + '" data-act="nat-base" data-uid="' + b.uid + '"><b>' + esc(bc.src.name) + '</b><i>' + esc(typeName(b.type)) + ' ★' + b.star + '</i><span>' + bc.ovr + '</span></button>';
+      }
+    }
+    h += '</span></div>';
+    h += reqRowHTML(st.ptOk, '포인트', fmtInt(NATIONAL_COST.pt) + ' P', '보유 ' + fmtInt(save.res.pt) + ' P');
+    h += reqRowHTML(st.cashOk, '자금', '₩ ' + fmtCash(NATIONAL_COST.cash), '보유 ₩ ' + fmtCash(save.res.cash));
+    // 4★
+    var ok4 = st.mat4.length >= NATIONAL_COST.star4 || (st.jokerOk && st.joker4 > 0);
+    var val4 = st.mat4.length >= NATIONAL_COST.star4 ? '선택 1 / 1' : (st.jokerOk && st.joker4 > 0 ? '🃏 조커 1장으로 대체' : '부족 — 아래에서 고르세요');
+    h += reqRowHTML(ok4, '4★ 카드', val4, '아무거나 1장 · 재료로 소모');
+    // 3★
+    var ok3 = st.mat3.length >= NATIONAL_COST.star3 || (st.jokerOk && st.joker3 > 0);
+    var val3 = '선택 ' + st.mat3.length + ' / ' + NATIONAL_COST.star3 + (st.joker3 > 0 ? ' · 🃏 조커 ' + st.joker3 + '장 대체' : '');
+    h += reqRowHTML(ok3 && st.jokerOk, '3★ 카드', val3, '아무거나 5장 · 재료로 소모');
+    // 조커
+    var jkCls = st.jokerOk ? 'ok' : 'bad';
+    var jkVal = st.jokerNeed === 0 ? '사용 안 함' : ('<b>' + st.jokerNeed + '장 사용 예정</b> · 보유 ' + st.jokerTotal + '장' + (st.jokerOk ? '' : ' — 부족!'));
+    h += '<div class="req-row ' + jkCls + '"><span class="req-ico">🃏</span><span class="req-lab">조커 카드 <small>빈 자리 1칸 = 조커 1장 (별 등급 무관)</small></span><span class="req-val">' + jkVal + '</span></div>';
+    h += '</div>';
+
+    h += '<div class="btn-row rc-actions">'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="nat-auto">⚡ 자동 선택</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-act="nat-reset">선택 초기화</button>'
+      + '<button type="button" class="btn btn-gold btn-lg rc-go" data-act="nat-call"' + (st.ready ? '' : ' disabled') + '>🇰🇷 소집</button>'
+      + '</div>';
+    if (!st.ready) h += '<p class="hint center rc-why">' + esc(natMissingText(st)) + '</p>';
+
+    // 4★ 재료 고르기
+    var c4 = matCandidates(4, (st.base ? [st.base.uid] : []).concat(st.mat3));
+    h += '<div class="mat-pick"><div class="mp-title">4★ 재료 카드 고르기 <small>1장 · ★4 · 국대 제외 · 비선발·낮은 OVR 순</small></div>';
+    if (!c4.length) h += '<div class="notice sm">고를 수 있는 4★ 카드가 없습니다' + (st.joker4 > 0 ? ' — 🃏 조커로 대체합니다.' : '.') + '</div>';
+    else {
+      h += '<div class="mat-pick-list">';
+      for (i = 0; i < c4.length; i++) h += matChipHTML(c4[i].card.uid, 'nat-pick', '4', st.mat4.indexOf(c4[i].card.uid) >= 0);
+      h += '</div>';
+    }
+    h += '</div>';
+    // 3★ 재료 고르기
+    var c3 = matCandidates(3, (st.base ? [st.base.uid] : []).concat(st.mat4));
+    h += '<div class="mat-pick"><div class="mp-title">3★ 재료 카드 고르기 <small>' + st.mat3.length + ' / ' + NATIONAL_COST.star3 + '장 · ★3 · 국대 제외 · 비선발·낮은 OVR 순</small></div>';
+    if (!c3.length) h += '<div class="notice sm">고를 수 있는 3★ 카드가 없습니다' + (st.joker3 > 0 ? ' — 🃏 조커로 대체합니다.' : '.') + '</div>';
+    else {
+      h += '<div class="mat-pick-list">';
+      for (i = 0; i < c3.length; i++) h += matChipHTML(c3[i].card.uid, 'nat-pick', '3', st.mat3.indexOf(c3[i].card.uid) >= 0);
+      h += '</div>';
+    }
+    h += '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function nationalModalHTML(m) {
+    var pool = DATA.nationalPool || [];
+    var filter = ui.natFilter || 'all';
+    var rows = [], i;
+    for (i = 0; i < pool.length; i++) {
+      var e = pool[i];
+      var done = ownsNationalCard(e.id);
+      rows.push({ e: e, done: done, hasBase: !done && baseCardsOfPlayer(e.id).length > 0 });
+    }
+    rows.sort(function (a, b) {
+      var pa = a.done ? 2 : (a.hasBase ? 0 : 1), pb = b.done ? 2 : (b.hasBase ? 0 : 1);
+      if (pa !== pb) return pa - pb;
+      return String(a.e.name).localeCompare(String(b.e.name), 'ko');
+    });
+    var doneN = 0, readyN = 0;
+    for (i = 0; i < rows.length; i++) { if (rows[i].done) doneN++; else if (rows[i].hasBase) readyN++; }
+    var list = rows.filter(function (r) {
+      if (filter === 'ready') return r.hasBase;
+      if (filter === 'done') return r.done;
+      return true;
+    });
+    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">🇰🇷 국가대표 소집</span><h2 class="sheet-title">국가대표 소집 <span class="sheet-sub">국대 후보 ' + pool.length + '명</span></h2>'
+      + '<p class="stage-sub">베이스 카드 1장 + P 50,000 + ₩5,000만 + 4★ 1장 + 3★ 5장 → 🇰🇷 국대 ★5 (소집으로만 획득)</p></div>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body">';
+    h += '<div class="rc-sum"><span>🇰🇷 소집 완료 <b>' + doneN + '</b></span><span>베이스 보유 <b>' + readyN + '</b></span><span>보유 P <b>' + fmtInt(save.res.pt) + '</b></span><span>보유 ₩ <b>' + fmtCash(save.res.cash) + '</b></span><span>🃏 조커 <b>' + jokerCount() + '</b></span></div>';
+    h += '<div class="chiprow rc-filters">'
+      + filterChip('nat-filter', 'all', '전체 ' + rows.length, filter)
+      + filterChip('nat-filter', 'ready', '베이스 보유 ' + readyN, filter)
+      + filterChip('nat-filter', 'done', '소집 완료 ' + doneN, filter) + '</div>';
+    h += '<div class="rc-cand-list">';
+    if (!list.length) h += '<div class="empty-box"><p>조건에 맞는 후보가 없습니다.</p></div>';
+    for (i = 0; i < list.length; i++) {
+      var r = list[i], en = r.e;
+      var pv = cardCalc(makePreview(en.id, en.seasonKey, 'national', 5));
+      var selected = ui.nationalSel && ui.nationalSel.id === en.id;
+      var stateCls = r.done ? 'done' : (r.hasBase ? 'base' : 'none');
+      var stateLab = r.done ? '소집 완료' : (r.hasBase ? '베이스 보유' : '베이스 없음');
+      h += '<div class="rc-item' + (selected ? ' open' : '') + '">';
+      h += '<button type="button" class="rc-cand ' + stateCls + '" data-act="nat-cand" data-id="' + esc(en.id) + '">'
+        + '<span class="rc-c-ico">🇰🇷</span>'
+        + '<span class="rc-c-main"><b>' + esc(en.name) + '</b><small>' + esc(en.seasonLabel) + ' · ' + esc(en.row.pos) + ' · 국대 ★5 OVR <b>' + pv.ovr + '</b></small></span>'
+        + '<span class="rc-c-state ' + stateCls + '">' + stateLab + '</span>'
+        + '<span class="rc-c-arrow">' + (selected ? '▲' : '▼') + '</span>'
+        + '</button>';
+      if (selected) {
+        if (r.done) h += '<div class="rc-panel"><div class="notice ok">✅ 이미 국대 카드를 보유한 선수입니다 — 소집 완료. 국대 카드는 소집으로만 획득합니다.</div></div>';
+        else h += nationalPanelHTML(en);
+      }
+      h += '</div>';
+    }
+    h += '</div>';
+    h += '<p class="hint center">국대 카드 = 실제 국가대표 선발 이력이 있는 선수 ' + pool.length + '명 · 각자 베스트 시즌 기록 기준 · 능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가</p>';
+    h += '</div>';
+    return h;
+  }
+
+  function best5PanelHTML(entry) {
+    var st = best5Status(entry);
+    var pv = makePreview(entry.id, entry.seasonKey, 'best5', 5);
+    var pcalc = cardCalc(pv);
+    var h = '<div class="rc-panel">';
+    h += '<div class="rc-top">';
+    h += '<div class="rc-card">' + cardShellHTML(pv, pcalc, '', { cls: 'pcard-big', tag: '⭐ BEST5', tagCls: 'is-ff' }) + '</div>';
+    h += '<div class="rc-info">';
+    h += '<div class="rc-name">' + esc(entry.name) + ' <span class="rc-flag">⭐</span></div>';
+    h += '<div class="rc-meta">' + esc(entry.seasonLabel) + ' · ' + esc(entry.row.pos) + ' · 시즌 OVR ' + entry.row.ovr + ' → BEST5 ★5 OVR <b>' + pcalc.ovr + '</b> · 💠 큐브 <b>' + st.cubeReq + '</b>개 필요</div>';
+    h += '<p class="hint">베이스 카드가 <b>BEST5 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +3 보호 · 승급 불가)로 변신 — 강화 · 훈련 레벨 · 스킬 유지</p>';
+    h += '</div></div>';
+
+    h += '<div class="req-list">';
+    h += '<div class="req-row ' + (st.baseOk ? 'ok' : 'bad') + '"><span class="req-ico">' + (st.baseOk ? '✅' : '❌') + '</span>'
+      + '<span class="req-lab">베이스 카드 <small>같은 선수 · 같은 시즌(' + esc(entry.seasonLabel) + ') 카드 1장</small></span><span class="req-val">';
+    if (!st.bases.length) {
+      h += '<span class="req-none">없음 — ' + esc(entry.seasonLabel) + ' ' + esc(entry.name) + ' 카드를 먼저 보유해야 합니다</span>';
+    } else {
+      for (var i = 0; i < st.bases.length; i++) {
+        var b = st.bases[i], bc = cardCalc(b);
+        h += '<button type="button" class="mat-chip t-' + b.type + (b.uid === st.base.uid ? ' on' : '') + '" data-act="b5-base" data-uid="' + b.uid + '"><b>' + esc(bc.src.name) + '</b><i>' + esc(typeName(b.type)) + ' ★' + b.star + '</i><span>' + bc.ovr + '</span></button>';
+      }
+    }
+    h += '</span></div>';
+    h += reqRowHTML(st.cubeOk, '💠 홀로그램 큐브', st.cubeReq + '개', '보유 ' + st.cubeHave + '개 · 선수 OVR 기준 1~5개');
+    h += reqRowHTML(st.ptOk, '포인트', fmtInt(BEST5_COST.pt) + ' P', '보유 ' + fmtInt(save.res.pt) + ' P');
+    h += reqRowHTML(st.cashOk, '자금', '₩ ' + fmtCash(BEST5_COST.cash), '보유 ₩ ' + fmtCash(save.res.cash));
+    var ok3 = st.mat3.length >= BEST5_COST.star3 || (st.jokerOk && st.joker3 > 0);
+    var val3 = '선택 ' + st.mat3.length + ' / ' + BEST5_COST.star3 + (st.joker3 > 0 ? ' · 🃏 조커 ' + st.joker3 + '장 대체' : '');
+    h += reqRowHTML(ok3 && st.jokerOk, '3★ 카드', val3, '아무거나 10장 · 재료로 소모');
+    var jkVal = st.joker3 === 0 ? '사용 안 함' : ('<b>' + st.joker3 + '장 사용 예정</b> · 보유 ' + st.jokerTotal + '장' + (st.jokerOk ? '' : ' — 부족!'));
+    h += '<div class="req-row ' + (st.jokerOk ? 'ok' : 'bad') + '"><span class="req-ico">🃏</span><span class="req-lab">조커 카드 <small>빈 자리 1칸 = 조커 1장 (별 등급 무관)</small></span><span class="req-val">' + jkVal + '</span></div>';
+    h += '</div>';
+
+    h += '<div class="btn-row rc-actions">'
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="b5-auto">⚡ 자동 선택</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-act="b5-reset">선택 초기화</button>'
+      + '<button type="button" class="btn btn-gold btn-lg rc-go" data-act="b5-recruit"' + (st.ready ? '' : ' disabled') + '>⭐ 영입</button>'
+      + '</div>';
+    if (!st.ready) h += '<p class="hint center rc-why">' + esc(best5MissingText(st)) + '</p>';
+
+    var c3 = matCandidates(3, (st.base ? [st.base.uid] : []));
+    h += '<div class="mat-pick"><div class="mp-title">3★ 재료 카드 고르기 <small>' + st.mat3.length + ' / ' + BEST5_COST.star3 + '장 · ★3 · 국대 제외 · 비선발·낮은 OVR 순</small></div>';
+    if (!c3.length) h += '<div class="notice sm">고를 수 있는 3★ 카드가 없습니다' + (st.joker3 > 0 ? ' — 🃏 조커로 대체합니다.' : '.') + '</div>';
+    else {
+      h += '<div class="mat-pick-list">';
+      for (var j = 0; j < c3.length; j++) h += matChipHTML(c3[j].card.uid, 'b5-pick', '3', st.mat3.indexOf(c3[j].card.uid) >= 0);
+      h += '</div>';
+    }
+    h += '</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function best5ModalHTML(m) {
+    var pool = DATA.best5Pool || [];
+    var filter = ui.b5Filter || 'owned';
+    var rows = [], i;
+    var ptOk = save.res.pt >= BEST5_COST.pt, cashOk = save.res.cash >= BEST5_COST.cash, cc = cubeCount();
+    for (i = 0; i < pool.length; i++) {
+      var e = pool[i];
+      var done = ownsBest5Card(e);
+      var hasBase = !done && baseCardsOfBest5(e).length > 0;
+      var req = best5CubeReqOf(e.row.ovr);
+      rows.push({ e: e, done: done, hasBase: hasBase, req: req, ready: hasBase && cc >= req && ptOk && cashOk });
+    }
+    var doneN = 0, ownedN = 0, readyN = 0;
+    for (i = 0; i < rows.length; i++) { if (rows[i].done) doneN++; if (rows[i].hasBase) ownedN++; if (rows[i].ready) readyN++; }
+    if (filter === 'owned' && ownedN === 0) filter = 'all';
+    var list = rows.filter(function (r) {
+      if (filter === 'owned') return r.hasBase;
+      if (filter === 'ready') return r.ready;
+      if (filter === 'done') return r.done;
+      return true;
+    });
+    list.sort(function (a, b) {
+      var pa = a.done ? 3 : (a.ready ? 0 : (a.hasBase ? 1 : 2)), pb = b.done ? 3 : (b.ready ? 0 : (b.hasBase ? 1 : 2));
+      if (pa !== pb) return pa - pb;
+      var so = seasonOrder(b.e.seasonKey) - seasonOrder(a.e.seasonKey);
+      if (so !== 0) return so;
+      return String(a.e.name).localeCompare(String(b.e.name), 'ko');
+    });
+    var h = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">⭐ BEST5 영입</span><h2 class="sheet-title">BEST5 영입 <span class="sheet-sub">역대 베스트 5 수상자 ' + pool.length + '장</span></h2>'
+      + '<p class="stage-sub">베이스 카드 1장 + 💠 홀로그램 큐브 N개 + P 30,000 + ₩5,000만 + 3★ 10장 → ⭐ BEST5 ★5</p></div>'
+      + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
+    h += '<div class="sheet-body">';
+    h += '<div class="rc-sum"><span>⭐ 영입 완료 <b>' + doneN + '</b></span><span>베이스 보유 <b>' + ownedN + '</b></span><span>영입 가능 <b>' + readyN + '</b></span><span>💠 큐브 <b>' + cc + '</b></span><span>보유 P <b>' + fmtInt(save.res.pt) + '</b></span><span>보유 ₩ <b>' + fmtCash(save.res.cash) + '</b></span><span>🃏 조커 <b>' + jokerCount() + '</b></span></div>';
+    h += '<div class="chiprow rc-filters">'
+      + filterChip('b5-filter', 'owned', '베이스 보유 ' + ownedN, filter)
+      + filterChip('b5-filter', 'ready', '영입 가능 ' + readyN, filter)
+      + filterChip('b5-filter', 'all', '전체 ' + rows.length, filter)
+      + filterChip('b5-filter', 'done', '영입 완료 ' + doneN, filter) + '</div>';
+    h += '<div class="rc-cand-list">';
+    if (!list.length) h += '<div class="empty-box"><p>조건에 맞는 BEST5가 없습니다.</p></div>';
+    for (i = 0; i < list.length; i++) {
+      var r = list[i], en = r.e;
+      var selected = ui.best5Sel && ui.best5Sel.key === best5KeyOf(en);
+      var stateCls = r.done ? 'done' : (r.ready ? 'ready' : (r.hasBase ? 'base' : 'none'));
+      var stateLab = r.done ? '영입 완료' : (r.ready ? '영입 가능' : (r.hasBase ? '재료 부족' : '베이스 없음'));
+      h += '<div class="rc-item' + (selected ? ' open' : '') + '">';
+      h += '<button type="button" class="rc-cand ' + stateCls + '" data-act="b5-cand" data-key="' + esc(best5KeyOf(en)) + '">'
+        + '<span class="rc-c-ico">⭐</span>'
+        + '<span class="rc-c-main"><b>' + esc(en.name) + '</b><small>' + esc(en.seasonLabel) + ' · ' + esc(en.row.pos) + ' · OVR ' + en.row.ovr + ' · 💠' + r.req + '</small></span>'
+        + '<span class="rc-c-state ' + stateCls + '">' + stateLab + '</span>'
+        + '<span class="rc-c-arrow">' + (selected ? '▲' : '▼') + '</span>'
+        + '</button>';
+      if (selected) {
+        if (r.done) h += '<div class="rc-panel"><div class="notice ok">✅ 이미 이 시즌의 BEST5 카드를 보유한 선수입니다 — 영입 완료.</div></div>';
+        else h += best5PanelHTML(en);
+      }
+      h += '</div>';
+    }
+    h += '</div>';
+    h += '<p class="hint center">💠 홀로그램 큐브 = 선수 시즌 OVR 기준 결정적 산정: 74 이하 1개 · 75~79 2개 · 80~84 3개 · 85~89 4개 · 90 이상 5개 · 패스 보상 · 상점에서 획득</p>';
+    h += '</div>';
+    return h;
+  }
+
+  function fanfareHTML(m) {
+    var c = findCard(m.uid);
+    if (!c) return '<div class="modal-overlay" id="modalOverlay"><div class="sheet sheet-narrow">' + sheetWrap('연출', '<div class="notice">카드를 찾을 수 없습니다.</div>') + '</div></div>';
+    var calc = cardCalc(c), src = calc.src;
+    var isNat = m.theme !== 'best5';
+    var title = isNat ? '🇰🇷 대한민국 대표팀 소집!' : '⭐ BEST5 영입!';
+    var sub = isNat ? '국대 ★5 카드 탄생' : 'BEST5 ★5 카드 탄생';
+    var em = isNat ? '🇰🇷' : '⭐';
+    return '<div class="modal-overlay ff-overlay" id="modalOverlay"><div class="fanfare ' + (isNat ? 'ff-national' : 'ff-best5') + '">'
+      + '<div class="ff-bg"></div>'
+      + '<div class="ff-rays"></div>'
+      + '<div class="ff-ring"></div>'
+      + '<div class="ff-emblem">' + em + '</div>'
+      + '<div class="ff-flash"></div>'
+      + '<div class="ff-title">' + title + '</div>'
+      + '<div class="ff-sub">' + esc(src.name) + ' — ' + sub + ' · ' + esc(seasonLabel(c.seasonKey)) + '</div>'
+      + '<div class="ff-card">' + cardShellHTML(c, calc, '', { cls: 'pcard-big', tag: isNat ? '🇰🇷 국대' : '⭐ BEST5', tagCls: 'is-ff' }) + '</div>'
+      + '<div class="ff-hint">능력치 ×1.05 · 강화·훈련·스킬 유지' + (isNat ? ' · 최대 훈련 10 · 강화 +5 보호' : ' · 최대 훈련 10 · 강화 +3 보호') + '</div>'
+      + '<button type="button" class="btn btn-primary btn-lg ff-btn" data-act="modal-close">확인</button>'
+      + '</div></div>';
+  }
+
+  /* ---- 🛒 상점 (v1.2.0.5) ---- */
+  function shopQtyOf(id) { return clamp(Math.floor(Number(ui.shopQty[id]) || 1), 1, 99); }
+  function priceText(item, qty) {
+    var t = item.price * (qty || 1);
+    return item.cur === 'pt' ? 'P ' + fmtInt(t) : '₩ ' + fmtCash(t);
+  }
+  function shopRowHTML(item) {
+    var qty = shopQtyOf(item.id);
+    var total = item.price * qty;
+    var canAfford = item.cur === 'pt' ? save.res.pt >= total : save.res.cash >= total;
+    return '<div class="shop-row">'
+      + '<span class="shop-ico">' + item.ico + '</span>'
+      + '<span class="shop-main"><b>' + esc(item.name) + '</b><small>' + esc(item.desc) + '</small></span>'
+      + '<span class="shop-price">' + priceText(item, 1) + '</span>'
+      + '<div class="shop-buy">' + stepperHTML('shop-qty', 'data-item="' + item.id + '"', qty, qty <= 1, qty >= 99)
+      + '<button type="button" class="btn btn-primary btn-sm shop-buy-btn' + (canAfford ? '' : ' is-poor') + '" data-act="shop-buy" data-item="' + item.id + '">구매 <small>' + priceText(item, qty) + '</small></button></div>'
+      + '</div>';
+  }
+  function jokerCardHTML(item) {
+    var qty = shopQtyOf(item.id), own = save.res.joker[item.star] || 0;
+    var total = item.price * qty, canAfford = save.res.cash >= total;
+    return '<div class="joker-card sj' + item.star + '">'
+      + '<div class="jc-top"><span class="stars s' + item.star + '">' + starsHTML(item.star) + '</span><span class="jc-ovr">OVR <b>?</b></span></div>'
+      + '<div class="jc-face">🃏</div><div class="jc-name">조커 카드 ★' + item.star + '</div>'
+      + '<div class="jc-own">보유 <b>' + own + '</b>장 · 가격 ₩ ' + fmtCash(item.price) + '</div>'
+      + '<div class="jc-buy">' + stepperHTML('shop-qty', 'data-item="' + item.id + '"', qty, qty <= 1, qty >= 99) + '</div>'
+      + '<button type="button" class="btn btn-primary btn-sm btn-block shop-buy-btn' + (canAfford ? '' : ' is-poor') + '" data-act="shop-buy" data-item="' + item.id + '">구매 <small>' + priceText(item, qty) + '</small></button>'
+      + '</div>';
+  }
+  function shopHTML() {
+    var h = '', i;
+    h += '<section class="page-head"><h1>🛒 상점</h1><p class="page-sub">포인트 · 자금으로 강화·훈련 아이템과 조커 카드를 구매합니다 · 보유 P <b>' + fmtInt(save.res.pt) + '</b> · ₩ <b>' + fmtCash(save.res.cash) + '</b> · 💠 <b>' + fmtInt(cubeCount()) + '</b> · 🃏 <b>' + jokerCount() + '</b></p></section>';
+    h += '<section class="panel shop-panel"><div class="sec-head"><h2>🎒 강화 · 훈련 아이템</h2><span class="sec-sub">자금 ₩</span></div><div class="shop-list">';
+    for (i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].cat === 'item') h += shopRowHTML(SHOP_ITEMS[i]);
+    h += '</div></section>';
+    h += '<section class="panel shop-panel"><div class="sec-head"><h2>🎴 훈련 카드 · ⚒ 강화 카드</h2><span class="sec-sub">포인트 P</span></div><div class="shop-list">';
+    for (i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].cat === 'card') h += shopRowHTML(SHOP_ITEMS[i]);
+    h += '</div></section>';
+    h += '<section class="panel shop-panel joker-panel"><div class="sec-head"><h2>🃏 조커 카드 <span class="pill">OVR ? · 능력치 없음</span></h2><span class="sec-sub">자금 ₩ · 보유 ' + jokerCount() + '장</span></div>';
+    h += '<p class="hint">조커 카드는 <b>어떤 카드든 1장 대체</b>합니다 — 🇰🇷 국가대표 소집(4★·3★ 자리) · ⭐ BEST5 영입(3★ 자리) · 훈련 카드 · 강화 카드 재료 자리(「🃏 조커 사용」 토글). <b>경기 출전 · 라인업 등록 불가</b>. ★ 등급과 무관하게 1장 = 아무 카드 1장.</p>';
+    h += '<div class="joker-grid">';
+    for (i = 0; i < SHOP_ITEMS.length; i++) if (SHOP_ITEMS[i].cat === 'joker') h += jokerCardHTML(SHOP_ITEMS[i]);
+    h += '</div>';
+    h += '<div class="joker-own-line">보유 조커: ★1 <b>' + (save.res.joker[1] || 0) + '</b> · ★2 <b>' + (save.res.joker[2] || 0) + '</b> · ★3 <b>' + (save.res.joker[3] || 0) + '</b> · ★4 <b>' + (save.res.joker[4] || 0) + '</b> · ★5 <b>' + (save.res.joker[5] || 0) + '</b> — 총 <b>' + jokerCount() + '</b>장</div>';
+    h += '</section>';
+    return h;
+  }
+
   function ticketResultHTML(m) {
     var c = findCard(m.uid);
     if (!c) return sheetWrap('결과', '<div class="notice">카드를 찾을 수 없습니다.</div>');
@@ -3170,8 +3850,11 @@
   }
 
   function modalHTML(m) {
+    if (m.kind === 'fanfare') return fanfareHTML(m);
     var inner = '', cls = 'sheet';
     if (m.kind === 'detail') { inner = detailSheetHTML(m); cls += ' sheet-wide'; }
+    else if (m.kind === 'national') { inner = nationalModalHTML(m); cls += ' sheet-wide'; }
+    else if (m.kind === 'best5Recruit') { inner = best5ModalHTML(m); cls += ' sheet-wide'; }
     else if (m.kind === 'res') { inner = sheetWrap('보유 재화 · 아이템', resModalHTML()); }
     else if (m.kind === 'help') { inner = helpSheetHTML(m); cls += ' sheet-wide'; }
     else if (m.kind === 'lineupPick') { inner = lineupPickHTML(m); cls += ' sheet-wide'; }
@@ -3302,20 +3985,38 @@
     return h;
   }
 
+  function jokerToggleHTML(act, on, total, desc) {
+    return '<div class="joker-toggle-row' + (on ? ' on' : '') + '">'
+      + '<button type="button" class="btn btn-sm joker-toggle' + (on ? ' on' : '') + '" data-act="' + act + '" aria-pressed="' + (on ? 'true' : 'false') + '">🃏 조커 사용 ' + (on ? 'ON' : 'OFF') + '</button>'
+      + '<span class="jt-desc">보유 <b>' + total + '</b>장 · ' + desc + '</span></div>';
+  }
+
   function trainPickHTML(c) {
-    var totalSel = 0, expSel = 0, ownedTotal = 0, s;
-    for (s = 1; s <= 5; s++) { totalSel += ui.trainSel[s] || 0; expSel += (ui.trainSel[s] || 0) * TRAIN_CARD_EXP[s]; ownedTotal += save.res.tc[s] || 0; }
-    if (ownedTotal <= 0) return '<div class="notice">훈련 카드가 없습니다 — 경기 보상으로 모으세요.</div>';
-    var h = '<h3 class="tp-sec">훈련 카드 넣기 <small>최대 ' + TRAIN_MAX_PER_LV + '장 · 1회 투입</small></h3>';
+    var jokerTotal = jokerCount();
+    var useJk = !!ui.trainJoker && jokerTotal > 0;
+    var totalSel = 0, expSel = 0, needJk = 0, ownedTotal = 0, s;
+    for (s = 1; s <= 5; s++) {
+      var ownN = save.res.tc[s] || 0, selN = ui.trainSel[s] || 0;
+      ownedTotal += ownN; totalSel += selN; expSel += selN * TRAIN_CARD_EXP[s];
+      needJk += Math.max(0, selN - ownN);
+    }
+    var h = '';
+    if (jokerTotal > 0) h += jokerToggleHTML('train-joker', useJk, jokerTotal, '조커 1장 = 아무 훈련 카드 1장 대체 (별 등급 무관 · ★ 선택한 카드의 경험치)');
+    if (ownedTotal <= 0 && !useJk) return h + '<div class="notice">훈련 카드가 없습니다 — 경기 보상 · 상점에서 모으세요. (🃏 조커 카드가 있으면 훈련 카드로 쓸 수 있습니다)</div>';
+    h += '<h3 class="tp-sec">훈련 카드 넣기 <small>최대 ' + TRAIN_MAX_PER_LV + '장 · 1회 투입</small></h3>';
     for (s = 1; s <= 5; s++) {
       var own = save.res.tc[s] || 0, sel = ui.trainSel[s] || 0;
-      h += '<div class="pick-row"' + (own <= 0 ? ' data-empty="1"' : '') + '><span class="pick-star s' + s + '">★' + s + '</span>'
-        + '<span class="pick-info">보유 <b>' + own + '</b>장 · +' + fmtInt(TRAIN_CARD_EXP[s]) + ' EXP</span>'
-        + stepperHTML('train-step', 'data-star="' + s + '"', sel, sel <= 0, sel >= own || totalSel >= TRAIN_MAX_PER_LV) + '</div>';
+      var maxOwn = own + (useJk ? jokerTotal : 0);
+      h += '<div class="pick-row"><span class="pick-star s' + s + '">★' + s + '</span>'
+        + '<span class="pick-info">보유 <b>' + own + '</b>장' + (useJk ? ' <em class="jk">+🃏' + jokerTotal + '</em>' : '') + ' · +' + fmtInt(TRAIN_CARD_EXP[s]) + ' EXP</span>'
+        + stepperHTML('train-step', 'data-star="' + s + '"', sel, sel <= 0, sel >= maxOwn || totalSel >= TRAIN_MAX_PER_LV) + '</div>';
     }
-    h += '<div class="sel-bar"><span>선택 <b>' + totalSel + '</b>/' + TRAIN_MAX_PER_LV + '장 · +<b>' + fmtInt(expSel) + '</b> EXP</span>'
-      + '<button type="button" class="btn btn-primary" data-act="train-insert" data-uid="' + c.uid + '"' + (totalSel > 0 ? '' : ' disabled') + '>훈련 카드 넣기</button></div>';
-    h += '<p class="hint">게이지를 넘는 초과 경험치는 사라집니다.</p>';
+    var jkOk = needJk <= jokerTotal;
+    h += '<div class="sel-bar"><span>선택 <b>' + totalSel + '</b>/' + TRAIN_MAX_PER_LV + '장 · +<b>' + fmtInt(expSel) + '</b> EXP'
+      + (needJk > 0 ? ' · 🃏 조커 <b class="' + (jkOk ? 'jk' : 'bad') + '">' + needJk + '</b>장 사용' + (jkOk ? '' : ' (부족! 보유 ' + jokerTotal + ')') : '')
+      + '</span>'
+      + '<button type="button" class="btn btn-primary" data-act="train-insert" data-uid="' + c.uid + '"' + (totalSel > 0 && jkOk ? '' : ' disabled') + '>훈련 카드 넣기</button></div>';
+    h += '<p class="hint">게이지를 넘는 초과 경험치는 사라집니다. 🃏 조커는 고른 ★의 훈련 카드 1장을 대체합니다.</p>';
     return h;
   }
 
@@ -3372,15 +4073,17 @@
     } else {
       h += '<div class="rate-break"><span>기본 <b>' + ENH_RATE_BASE[c.enh] + '%</b></span><span>재료 <b>+' + pv.bonus + '%p</b></span><span>실패 보정 <b>+' + pv.failBonus + '%p</b></span><span class="rb-total">= <b>' + pv.rate + '%</b></span></div>';
       h += '<p class="hint">' + esc(protectText(c)) + ' · 최대 강화 +' + calc.maxEnh + ' (한계 돌파 ' + (c.limitLv || 0) + '/5) · 실패 시 확률 +' + ENH_FAIL_BONUS + '%p 누적(최대 +' + ENH_FAIL_CAP + '%p)</p>';
-      var ownedTotal = 0, s;
+      var ownedTotal = 0, s, jt = pv.jokerTotal, useJk = !!ui.enhSel.joker && jt > 0;
       for (s = 1; s <= 5; s++) ownedTotal += save.res.hc[s] || 0;
-      if (ownedTotal <= 0) h += '<div class="notice">강화 카드가 없습니다 — 경기 보상으로 모으세요.</div>';
+      if (jt > 0) h += jokerToggleHTML('enh-joker', useJk, jt, '조커 1장 = 아무 강화 카드 1장 대체 (별 등급 무관 · ★ 선택한 카드의 확률 보정)');
+      if (ownedTotal <= 0 && !useJk) h += '<div class="notice">강화 카드가 없습니다 — 경기 보상 · 상점에서 모으세요. (🃏 조커 카드가 있으면 강화 카드로 쓸 수 있습니다)</div>';
       h += '<h3 class="tp-sec">강화 카드 <small>1장당 +2 / +4 / +7 / +10 / +15%p · 최대 ' + ENH_MAX_MATERIALS + '장</small></h3>';
       for (s = 1; s <= 5; s++) {
         var own = save.res.hc[s] || 0, sel = ui.enhSel.cards[s] || 0;
+        var maxOwn = own + (useJk ? jt : 0);
         h += '<div class="pick-row"><span class="pick-star s' + s + '">★' + s + '</span>'
-          + '<span class="pick-info">보유 <b>' + own + '</b>장 · +' + ENH_CARD_BONUS[s] + '%p</span>'
-          + stepperHTML('enh-step', 'data-star="' + s + '"', sel, sel <= 0, sel >= own || pv.count >= ENH_MAX_MATERIALS) + '</div>';
+          + '<span class="pick-info">보유 <b>' + own + '</b>장' + (useJk ? ' <em class="jk">+🃏' + jt + '</em>' : '') + ' · +' + ENH_CARD_BONUS[s] + '%p</span>'
+          + stepperHTML('enh-step', 'data-star="' + s + '"', sel, sel <= 0, sel >= maxOwn || pv.count >= ENH_MAX_MATERIALS) + '</div>';
       }
       var dups = [];
       for (var i = 0; i < save.roster.length; i++) { var x = save.roster[i]; if (x.uid !== c.uid && x.id === c.id) dups.push(x); }
@@ -3393,10 +4096,11 @@
         }
         h += '</div>';
       }
-      h += '<div class="sel-bar"><span>재료 <b>' + pv.count + '</b>/' + ENH_MAX_MATERIALS + '장 · 확률 <b>' + pv.rate + '%</b> · 크리티컬 <b>' + pv.crit + '%</b></span></div>';
+      h += '<div class="sel-bar"><span>재료 <b>' + pv.count + '</b>/' + ENH_MAX_MATERIALS + '장 · 확률 <b>' + pv.rate + '%</b> · 크리티컬 <b>' + pv.crit + '%</b>'
+        + (pv.needJoker > 0 ? ' · 🃏 조커 <b class="' + (pv.jokerOk ? 'jk' : 'bad') + '">' + pv.needJoker + '</b>장 사용' + (pv.jokerOk ? '' : ' (부족! 보유 ' + pv.jokerTotal + ')') : '') + '</span></div>';
       h += '<div class="btn-row">'
-        + '<button type="button" class="btn btn-primary btn-lg" data-act="enh-apply" data-uid="' + c.uid + '"' + (pv.count > 0 ? '' : ' disabled') + '>강화</button>'
-        + '<button type="button" class="btn btn-outline btn-lg" data-act="enh-auto" data-uid="' + c.uid + '"' + (pv.count > 0 ? '' : ' disabled') + '>연속 강화</button>'
+        + '<button type="button" class="btn btn-primary btn-lg" data-act="enh-apply" data-uid="' + c.uid + '"' + ((pv.count > 0 && pv.jokerOk) ? '' : ' disabled') + '>강화</button>'
+        + '<button type="button" class="btn btn-outline btn-lg" data-act="enh-auto" data-uid="' + c.uid + '"' + ((pv.count > 0 && pv.jokerOk) ? '' : ' disabled') + '>연속 강화</button>'
         + '</div>';
     }
     if (ui.lastEnh) h += enhResultHTML(ui.lastEnh);
@@ -3651,6 +4355,7 @@
           try { global.localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
           save = null; ui.modal = null; ui.confirmBack = null; ui.tab = 'home';
           ui.onboardName = ''; ui.onboardTeam = null; ui.scoutResult = null; ui.seasonPick = 'random'; ui.scoutMode = 'live';
+          ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] }; ui.natFilter = 'all'; ui.best5Sel = { key: null, baseUid: '', mat3: [] }; ui.b5Filter = 'owned'; ui.shopQty = {};
           renderModal(); render();
           toast('새 감독으로 다시 시작합니다.', 'ok');
         }
@@ -3703,11 +4408,23 @@
     }
 
     // ---- 훈련
+    if (act === 'train-joker') {
+      ui.trainJoker = !ui.trainJoker;
+      if (!ui.trainJoker) ui.trainSel = [0, 0, 0, 0, 0, 0];
+      renderModal();
+      return;
+    }
+    if (act === 'enh-joker') {
+      ui.enhSel.joker = !ui.enhSel.joker;
+      if (!ui.enhSel.joker) ui.enhSel.cards = [0, 0, 0, 0, 0, 0];
+      renderModal();
+      return;
+    }
     if (act === 'train-step') {
       var ts = parseInt(node.getAttribute('data-star'), 10), td = parseInt(node.getAttribute('data-delta'), 10);
       var cur = ui.trainSel[ts] || 0;
       var totalSel = 0; for (i = 1; i <= 5; i++) totalSel += ui.trainSel[i] || 0;
-      var own = save.res.tc[ts] || 0;
+      var own = (save.res.tc[ts] || 0) + (ui.trainJoker ? jokerCount() : 0);
       var next = cur + td;
       if (next < 0) next = 0;
       if (next > own) next = own;
@@ -3717,11 +4434,11 @@
       return;
     }
     if (act === 'train-insert') {
-      var r = actTrainInsert(uid, ui.trainSel);
+      var r = actTrainInsert(uid, ui.trainSel, ui.trainJoker);
       if (!r.ok) { toast(r.msg, 'warn'); return; }
       ui.trainSel = [0, 0, 0, 0, 0, 0];
       refreshDetail();
-      toast('훈련 카드 ' + r.cards + '장 투입 · +' + fmtInt(r.expGain) + ' EXP' + (r.full ? ' — 게이지 가득! 레벨업하세요.' : ''), r.full ? 'ok' : '');
+      toast('훈련 카드 ' + r.cards + '장 투입' + (r.jokerUsed ? ' (🃏 조커 ' + r.jokerUsed + '장)' : '') + ' · +' + fmtInt(r.expGain) + ' EXP' + (r.full ? ' — 게이지 가득! 레벨업하세요.' : ''), r.full ? 'ok' : '');
       return;
     }
     if (act === 'train-levelup') {
@@ -3757,7 +4474,7 @@
       // 카드 컨텍스트가 없으면 모달 uid 사용
       if (!cCard) return;
       var pv = enhPreview(cCard, ui.enhSel);
-      var ownE = save.res.hc[es] || 0;
+      var ownE = (save.res.hc[es] || 0) + (ui.enhSel.joker ? jokerCount() : 0);
       var nextE = curE + ed;
       if (nextE < 0) nextE = 0;
       if (nextE > ownE) nextE = ownE;
@@ -3861,6 +4578,189 @@
           ui.modal = { kind: 'detail', uid: uid, tab: 'promo' };
           refreshDetail();
           toast('⬆️ 승급 성공! ★' + r8.from + ' → ★' + r8.to + ' (' + esc(bc.src.name) + ')', 'ok');
+        }
+      });
+      return;
+    }
+
+    // ---- v1.2.0.4: 🇰🇷 국가대표 소집
+    if (act === 'open-national') {
+      ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] };
+      ui.natFilter = 'all';
+      ui.modal = { kind: 'national' };
+      renderModal();
+      return;
+    }
+    if (act === 'nat-filter') { ui.natFilter = node.getAttribute('data-val') || 'all'; renderModal(); return; }
+    if (act === 'nat-cand') {
+      var nid = node.getAttribute('data-id');
+      if (ui.nationalSel && ui.nationalSel.id === nid) {
+        ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] };
+      } else {
+        ui.nationalSel = { id: nid, baseUid: '', mat4: [], mat3: [] };
+        var nBases = baseCardsOfPlayer(nid);
+        if (nBases.length) ui.nationalSel.baseUid = nBases[0].uid;
+      }
+      renderModal();
+      return;
+    }
+    if (act === 'nat-base') {
+      if (!ui.nationalSel) return;
+      ui.nationalSel.baseUid = uid;
+      renderModal();
+      return;
+    }
+    if (act === 'nat-pick') {
+      if (!ui.nationalSel) return;
+      var nKind = node.getAttribute('data-kind');
+      var nArr = nKind === '4' ? ui.nationalSel.mat4 : ui.nationalSel.mat3;
+      var nMax = nKind === '4' ? NATIONAL_COST.star4 : NATIONAL_COST.star3;
+      var nIdx = nArr.indexOf(uid);
+      if (nIdx >= 0) nArr.splice(nIdx, 1);
+      else if (nArr.length >= nMax) { toast('최대 ' + nMax + '장까지 고를 수 있습니다.', 'warn'); return; }
+      else nArr.push(uid);
+      renderModal();
+      return;
+    }
+    if (act === 'nat-auto') {
+      var nEntryA = ui.nationalSel ? findNationalEntry(ui.nationalSel.id) : null;
+      if (!nEntryA) return;
+      nationalAutoFill(nEntryA);
+      renderModal();
+      toast('⚡ 재료 카드를 자동으로 골랐습니다. (빈자리는 🃏 조커로 대체)', 'ok');
+      return;
+    }
+    if (act === 'nat-reset') {
+      if (!ui.nationalSel) return;
+      var keepNid = ui.nationalSel.id;
+      ui.nationalSel = { id: keepNid, baseUid: '', mat4: [], mat3: [] };
+      if (keepNid) { var nb2 = baseCardsOfPlayer(keepNid); if (nb2.length) ui.nationalSel.baseUid = nb2[0].uid; }
+      renderModal();
+      return;
+    }
+    if (act === 'nat-call') {
+      var nEntryC = ui.nationalSel ? findNationalEntry(ui.nationalSel.id) : null;
+      if (!nEntryC) return;
+      var nSt = nationalStatus(nEntryC);
+      if (!nSt.ready) { toast(natMissingText(nSt) || '재료가 부족합니다.', 'warn'); return; }
+      confirmAction({
+        title: '🇰🇷 ' + nEntryC.name + ' 국가대표 소집',
+        html: '베이스: <b>' + esc(cardShortLabel(nSt.base)) + '</b> → <b>국대 ★5</b><br>'
+          + '소모: P ' + fmtInt(NATIONAL_COST.pt) + ' · ₩' + fmtCash(NATIONAL_COST.cash) + ' · 4★ ' + nSt.mat4.length + '장 · 3★ ' + nSt.mat3.length + '장'
+          + (nSt.jokerNeed ? ' · 🃏 조커 ' + nSt.jokerNeed + '장' : '') + '<br>'
+          + '<small>재료 카드는 소모되며, 베이스 카드의 강화 · 훈련 · 스킬은 유지됩니다.</small>',
+        okLabel: '소집', cancelLabel: '취소',
+        onOk: function () {
+          var nRes = actNationalCall();
+          if (!nRes.ok) { toast(nRes.msg, 'warn'); renderModal(); return; }
+          ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] };
+          ui.modal = { kind: 'fanfare', theme: 'national', uid: nRes.uid };
+          renderHeader(); render(true); renderModal();
+        }
+      });
+      return;
+    }
+
+    // ---- v1.2.0.5: ⭐ BEST5 영입
+    if (act === 'open-best5') {
+      ui.best5Sel = { key: null, baseUid: '', mat3: [] };
+      ui.b5Filter = 'owned';
+      ui.modal = { kind: 'best5Recruit' };
+      renderModal();
+      return;
+    }
+    if (act === 'b5-filter') { ui.b5Filter = node.getAttribute('data-val') || 'all'; renderModal(); return; }
+    if (act === 'b5-cand') {
+      var bkey = node.getAttribute('data-key');
+      if (ui.best5Sel && ui.best5Sel.key === bkey) {
+        ui.best5Sel = { key: null, baseUid: '', mat3: [] };
+      } else {
+        ui.best5Sel = { key: bkey, baseUid: '', mat3: [] };
+        var bEntry = findBest5Entry(bkey);
+        if (bEntry) { var bBases = baseCardsOfBest5(bEntry); if (bBases.length) ui.best5Sel.baseUid = bBases[0].uid; }
+      }
+      renderModal();
+      return;
+    }
+    if (act === 'b5-base') {
+      if (!ui.best5Sel) return;
+      ui.best5Sel.baseUid = uid;
+      renderModal();
+      return;
+    }
+    if (act === 'b5-pick') {
+      if (!ui.best5Sel) return;
+      var bArr = ui.best5Sel.mat3;
+      var bIdx = bArr.indexOf(uid);
+      if (bIdx >= 0) bArr.splice(bIdx, 1);
+      else if (bArr.length >= BEST5_COST.star3) { toast('3★ 카드는 최대 ' + BEST5_COST.star3 + '장까지 고를 수 있습니다.', 'warn'); return; }
+      else bArr.push(uid);
+      renderModal();
+      return;
+    }
+    if (act === 'b5-auto') {
+      var bEntryA = ui.best5Sel ? findBest5Entry(ui.best5Sel.key) : null;
+      if (!bEntryA) return;
+      best5AutoFill(bEntryA);
+      renderModal();
+      toast('⚡ 3★ 재료 카드를 자동으로 골랐습니다. (빈자리는 🃏 조커로 대체)', 'ok');
+      return;
+    }
+    if (act === 'b5-reset') {
+      if (!ui.best5Sel) return;
+      var keepBk = ui.best5Sel.key;
+      ui.best5Sel = { key: keepBk, baseUid: '', mat3: [] };
+      var bEntryR = keepBk ? findBest5Entry(keepBk) : null;
+      if (bEntryR) { var bb2 = baseCardsOfBest5(bEntryR); if (bb2.length) ui.best5Sel.baseUid = bb2[0].uid; }
+      renderModal();
+      return;
+    }
+    if (act === 'b5-recruit') {
+      var bEntryC = ui.best5Sel ? findBest5Entry(ui.best5Sel.key) : null;
+      if (!bEntryC) return;
+      var bSt = best5Status(bEntryC);
+      if (!bSt.ready) { toast(best5MissingText(bSt) || '재료가 부족합니다.', 'warn'); return; }
+      confirmAction({
+        title: '⭐ ' + bEntryC.name + ' BEST5 영입 (' + bEntryC.seasonLabel + ')',
+        html: '베이스: <b>' + esc(cardShortLabel(bSt.base)) + '</b> → <b>BEST5 ★5</b><br>'
+          + '소모: 💠 홀로그램 큐브 ' + bSt.cubeReq + '개 · P ' + fmtInt(BEST5_COST.pt) + ' · ₩' + fmtCash(BEST5_COST.cash) + ' · 3★ ' + bSt.mat3.length + '장'
+          + (bSt.joker3 ? ' · 🃏 조커 ' + bSt.joker3 + '장' : '') + '<br>'
+          + '<small>재료 카드는 소모되며, 베이스 카드의 강화 · 훈련 · 스킬은 유지됩니다.</small>',
+        okLabel: '영입', cancelLabel: '취소',
+        onOk: function () {
+          var bRes = actBest5Recruit();
+          if (!bRes.ok) { toast(bRes.msg, 'warn'); renderModal(); return; }
+          ui.best5Sel = { key: null, baseUid: '', mat3: [] };
+          ui.modal = { kind: 'fanfare', theme: 'best5', uid: bRes.uid };
+          renderHeader(); render(true); renderModal();
+        }
+      });
+      return;
+    }
+
+    // ---- v1.2.0.5: 🛒 상점
+    if (act === 'shop-qty') {
+      var sItId = node.getAttribute('data-item');
+      var sDelta = parseInt(node.getAttribute('data-delta'), 10) || 0;
+      ui.shopQty[sItId] = clamp(shopQtyOf(sItId) + sDelta, 1, 99);
+      render(true);
+      return;
+    }
+    if (act === 'shop-buy') {
+      var shopId = node.getAttribute('data-item');
+      var sItem = shopItemById(shopId);
+      if (!sItem) return;
+      var sQty = shopQtyOf(shopId);
+      confirmAction({
+        title: '🛒 ' + sItem.name + ' ×' + sQty + ' 구매',
+        html: '가격: <b>' + priceText(sItem, sQty) + '</b> (' + priceText(sItem, 1) + ' × ' + sQty + ')<br>' + esc(sItem.desc) + '<br><small>구매 확인 후 즉시 지급됩니다.</small>',
+        okLabel: '구매', cancelLabel: '취소',
+        onOk: function () {
+          var sRes = actShopBuy(shopId, sQty);
+          if (!sRes.ok) { toast(sRes.msg, 'warn'); return; }
+          ui.shopQty[shopId] = 1;
+          renderHeader(); render(true); renderModal();
+          toast('🛒 ' + sItem.name + ' ×' + sQty + ' 구매 완료! (' + priceText(sItem, sQty) + ')', 'ok');
         }
       });
       return;
@@ -4163,11 +5063,29 @@
       best5PackCandidates: best5PackCandidates,
       playerPickCandidates: playerPickCandidates,
       setPointOf: setPointOf,
-      drawBest5: drawBest5,
       drawLive: drawLive,
       drawSeason: drawSeason,
-      drawNational: drawNational,
       scoutModeName: scoutModeName,
+      actNationalCall: actNationalCall,
+      actBest5Recruit: actBest5Recruit,
+      actShopBuy: actShopBuy,
+      nationalStatus: nationalStatus,
+      best5Status: best5Status,
+      nationalAutoFill: nationalAutoFill,
+      best5AutoFill: best5AutoFill,
+      best5CubeReqOf: best5CubeReqOf,
+      jokerCount: jokerCount,
+      consumeJokers: consumeJokers,
+      cubeCount: cubeCount,
+      baseCardsOfPlayer: baseCardsOfPlayer,
+      baseCardsOfBest5: baseCardsOfBest5,
+      ownsNationalCard: ownsNationalCard,
+      ownsBest5Card: ownsBest5Card,
+      shopItemById: shopItemById,
+      nationalModalHTML: nationalModalHTML,
+      best5ModalHTML: best5ModalHTML,
+      fanfareHTML: fanfareHTML,
+      shopHTML: shopHTML,
       passState: passState,
       passTodayStr: passTodayStr,
       passRewardText: passRewardText,
@@ -4187,7 +5105,7 @@
         TRAIN_REQ: TRAIN_REQ, ENH_RATE_BASE: ENH_RATE_BASE, ENH_CARD_BONUS: ENH_CARD_BONUS,
         ENH_FAIL_BONUS: ENH_FAIL_BONUS, ENH_FAIL_CAP: ENH_FAIL_CAP, ENH_CRIT_BASE: ENH_CRIT_BASE, ENH_CRIT_DUP: ENH_CRIT_DUP,
         TYPE_SPEC: TYPE_SPEC, SET_POINT: SET_POINT, SCOUT: SCOUT, REWARD: REWARD, LIMIT_CARD_EXP: LIMIT_CARD_EXP,
-        PASS_DEFS: PASS_DEFS, PASS_MS_DAY: PASS_MS_DAY,
+        PASS_DEFS: PASS_DEFS, PASS_MS_DAY: PASS_MS_DAY, SHOP_ITEMS: SHOP_ITEMS, NATIONAL_COST: NATIONAL_COST, BEST5_COST: BEST5_COST,
         ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS,
         LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE,
         AI_POT_MULT: AI_POT_MULT, AI_ENH_OVR: AI_ENH_OVR, AI_TRAIN_OVR: AI_TRAIN_OVR
