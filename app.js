@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.2';
+  var VERSION = 'v1.2.3';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -102,6 +102,13 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.2.3', date: '2026-12-28', title: '로딩 스플래시 — KBL 경영 타이틀 이미지',
+      items: [
+        '🏀 <b>로딩 스플래시</b> — 게임을 처음 열면 <b>KBL 경영 타이틀 이미지</b>(조명이 떨어지는 야간 경기장 위 불타는 농구공)가 화면 가득 뜨고, 데이터를 다 읽어 첫 화면이 준비되면 부드럽게 사라집니다.',
+        '이미지: <code>assets/splash.jpg</code> (1080×1920) · 사라질 때 페이드 아웃.'
+      ]
+    },
     {
       version: 'v1.2.2', date: '2026-12-28', title: '리그 화면 서브 탭 분리 — 팀순위 · 기록 · 일정 · 경기 진행',
       items: [
@@ -6321,7 +6328,15 @@
     });
   }
 
+  function hideSplash() {
+    var el = byId('splash');
+    if (!el) return;
+    el.classList.add('is-hidden');
+    setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 800);
+  }
+
   function showFatal(err) {
+    hideSplash();
     ui.dataError = err;
     var v = byId('view');
     if (!v) return;
@@ -6370,6 +6385,7 @@
     ]).then(function (arr) {
       initData(arr[0], arr[1], arr[2], arr[3], arr[4]);
       startApp();
+      hideSplash();
     }).catch(function (err) { showFatal(err); });
   }
 

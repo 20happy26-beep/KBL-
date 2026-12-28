@@ -1,4 +1,4 @@
-# 🏀 KBL 경영 — v1.2.2
+# 🏀 KBL 경영 — v1.2.3
 
 컴프야V26 감성의 **KBL 카드 육성 감독 시뮬레이션** 정적 웹사이트입니다. 빌드 도구 없이 `index.html` · `styles.css` · `app.js` + `data/*.json` 만으로 동작합니다.
 
