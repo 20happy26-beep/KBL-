@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.1.1';
+  var VERSION = 'v1.1.2.1';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -83,6 +83,21 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.1.2.1', date: '2026-12-28', title: '주요 선수 라이브 ★1 카드 중복 지급 제거',
+      items: [
+        '🎁 시작 시 임팩트 ★4로 영입한 주요 선수(외국인 1명 · 국내 1명)의 <b>라이브 ★1 카드 중복 지급을 없앴습니다</b> — 그 두 선수는 임팩트 ★4 카드 1장만 받습니다.',
+        '예: KT 14명 → 라이브 ★1 12장 + 임팩트 ★4 2장(배스 · 문정현) = 선수 14명.',
+        '🎁 선수단 지급 완료(STEP 3 / 3) 문구도 실제 카드 장수에 맞게 표시합니다. (이미 시작한 세이브는 그대로 유지)'
+      ]
+    },
+    {
+      version: 'v1.1.2', date: '2026-12-28', title: '강화 화면 스크롤이 맨 위로 튀는 문제 수정',
+      items: [
+        '⚒ 카드 상세 · 강화 화면에서 <b>강화 카드 수량(+/-) · 동일 선수 카드 선택 · 강화 적용</b> 후 다시 그려질 때 스크롤이 맨 위로 튀던 문제를 수정했습니다.',
+        '이제 모달이 다시 그려져도 보던 스크롤 위치(내용 영역 · 강화 로그 · BEST5 · 선수단 지급 그리드)를 그대로 유지합니다. 모달을 새로 열거나 탭을 바꿀 때는 맨 위부터 시작합니다.'
+      ]
+    },
     {
       version: 'v1.1.1', date: '2026-12-28', title: '랭크 묶음별 시즌 경기수',
       items: [
@@ -1671,7 +1686,8 @@
   function closeModal() {
     var after = ui.afterClose; ui.afterClose = null;
     ui.modal = null; ui.confirmBack = null;
-    var root = byId('modalRoot'); if (root) root.innerHTML = '';
+    modalScrollMem = {};
+    var root = byId('modalRoot'); if (root) { root.innerHTML = ''; if (root.removeAttribute) root.removeAttribute('data-mkey'); }
     if (document.body && document.body.classList) document.body.classList.remove('modal-open');
     resetDetailState();
     render();
@@ -1711,14 +1727,53 @@
     st.setProperty('--team-ink', teamInk(t));
   }
 
+  // v1.1.2: 모달을 다시 그릴 때 스크롤 위치 유지 — 모달 세션 안에서 모달별 스크롤을 기억하고,
+  // 새 모달(키가 바뀐 모달)은 맨 위부터 시작한다.
+  var MODAL_SCROLL_SEL = '.sheet-body, .enh-log, .best5-grid, .gift-grid, .table-wrap, .rank-ladder, [data-scroll]';
+  var modalScrollMem = {};
+  function modalKeyOf(m) {
+    if (!m) return '';
+    var k = String(m.kind || '');
+    if (m.kind === 'detail') return k + '|' + m.uid + '|' + (m.tab || 'train');
+    if (m.kind === 'help') return k + '|' + (m.tab || 'guide');
+    if (m.kind === 'stage') return k + '|' + (m.stage || '');
+    if (m.uid !== undefined && m.uid !== null) return k + '|' + m.uid;
+    if (m.kind === 'confirm' && m.opts) return k + '|' + (m.opts.title || m.opts.text || '');
+    return k;
+  }
+  function modalScrollNodes(root) {
+    return (root && root.querySelectorAll) ? root.querySelectorAll(MODAL_SCROLL_SEL) : [];
+  }
+  function captureModalScroll(root, key) {
+    var nodes = modalScrollNodes(root), out = [];
+    for (var i = 0; i < nodes.length; i++) out.push([nodes[i].scrollTop || 0, nodes[i].scrollLeft || 0]);
+    if (key !== undefined) modalScrollMem[key] = out;
+    return out;
+  }
+  function restoreModalScroll(root, saved) {
+    if (!saved || !saved.length) return;
+    var nodes = modalScrollNodes(root);
+    for (var i = 0; i < nodes.length && i < saved.length; i++) {
+      if (saved[i][0]) nodes[i].scrollTop = saved[i][0];
+      if (saved[i][1]) nodes[i].scrollLeft = saved[i][1];
+    }
+  }
+
   function renderModal() {
     var root = byId('modalRoot'); if (!root) return;
     if (!ui.modal) {
       root.innerHTML = '';
+      modalScrollMem = {};
+      if (root.removeAttribute) root.removeAttribute('data-mkey');
       if (document.body && document.body.classList) document.body.classList.remove('modal-open');
       return;
     }
+    var prevKey = root.getAttribute ? root.getAttribute('data-mkey') : null;
+    if (prevKey) captureModalScroll(root, prevKey);
+    var mkey = modalKeyOf(ui.modal);
     root.innerHTML = modalHTML(ui.modal);
+    if (root.setAttribute) root.setAttribute('data-mkey', mkey);
+    restoreModalScroll(root, modalScrollMem[mkey]);
     if (document.body && document.body.classList) document.body.classList.add('modal-open');
   }
 
@@ -1839,7 +1894,7 @@
     html += '</div></section>';
     html += '<div class="onboard-cta">'
       + '<button type="button" id="btnStart" class="btn btn-primary btn-xl" data-act="onboard-start">감독 취임 →</button>'
-      + '<p class="hint center">시작하면 선택 구단 선수 전원이 <b>라이브 ★1</b> 카드로 지급되고, 이어서 <b>외국인 1명 · 국내 1명(임팩트 ★4)</b>을 영입합니다. 랭크는 <b>루키 3리그</b>부터 시작합니다.</p>'
+      + '<p class="hint center">시작하면 선택 구단 선수 전원이 <b>라이브 ★1</b> 카드로 지급됩니다. 이어서 <b>외국인 1명 · 국내 1명(임팩트 ★4)</b>을 영입하면 그 두 선수의 라이브 ★1 카드는 빼고 지급합니다. 랭크는 <b>루키 3리그</b>부터 시작합니다.</p>'
       + '</div>';
     html += '<div class="onboard-foot"><button type="button" class="linkbtn" data-act="open-help">📖 게임 방법 · 확률표 보기</button></div>';
     html += '</div>';
@@ -2641,7 +2696,17 @@
     }
     if (stage === 'gift') {
       var cards = save.roster.slice();
-      var h2 = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">STEP 3 / 3</span><h2 class="sheet-title">🎁 선수단 지급 완료</h2><p class="stage-sub">' + esc(team.name) + ' 선수 ' + cards.length + '명이 선수단에 합류했습니다 — 라이브 ★1 전원 + 임팩트 ★4 2장</p></div></div>';
+      var liveN = 0, impN = 0, otherN = 0;
+      for (i = 0; i < cards.length; i++) {
+        if (cards[i].type === 'live' && cards[i].star === 1) liveN++;
+        else if (cards[i].type === 'impact') impN++;
+        else otherN++;
+      }
+      var giftParts = [];
+      if (liveN) giftParts.push('라이브 ★1 ' + liveN + '장');
+      if (impN) giftParts.push('임팩트 ★4 ' + impN + '장');
+      if (otherN) giftParts.push('기타 ' + otherN + '장');
+      var h2 = '<div class="sheet-head"><div class="stage-head"><span class="stage-step">STEP 3 / 3</span><h2 class="sheet-title">🎁 선수단 지급 완료</h2><p class="stage-sub">' + esc(team.name) + ' 선수 ' + cards.length + '명이 선수단에 합류했습니다 — ' + giftParts.join(' + ') + '</p></div></div>';
       h2 += '<div class="sheet-body"><div class="card-grid gift-grid">';
       for (i = 0; i < cards.length; i++) h2 += cardForRosterHTML(cards[i], 1);
       h2 += '</div><div class="btn-row"><button type="button" class="btn btn-primary btn-lg btn-block" data-act="stage-next">감독실로 →</button></div></div>';
@@ -3195,11 +3260,39 @@
     });
   }
 
+  // v1.1.2.1: 임팩트 ★4로 영입한 주요 선수의 라이브 ★1 카드 중복 지급 제거
+  function removeInitialLiveCard(id) {
+    id = String(id);
+    if (!save || !(save.roster instanceof Array)) return 0;
+    var removed = 0, i;
+    for (i = save.roster.length - 1; i >= 0; i--) {
+      var x = save.roster[i];
+      if (x.id !== id || x.type !== 'live' || x.seasonKey !== DATA.liveKey || x.star !== 1) continue;
+      if ((x.enh || 0) > 0 || (x.trainLv || 0) > 0 || (x.tbreak || 0) > 0 || (x.limitLv || 0) > 0 || (x.lbExp || 0) > 0) continue;
+      if (x.enhAlloc && x.enhAlloc.length) continue;
+      save.roster.splice(i, 1);
+      removed++;
+    }
+    if (removed) {
+      var stillLive = false;
+      for (i = 0; i < save.roster.length; i++) {
+        if (save.roster[i].id === id && save.roster[i].type === 'live' && save.roster[i].seasonKey === DATA.liveKey) { stillLive = true; break; }
+      }
+      if (!stillLive) {
+        var dk = dexKey(id, DATA.liveKey, 'live');
+        var di = save.dex ? save.dex.indexOf(dk) : -1;
+        if (di >= 0) save.dex.splice(di, 1);
+      }
+    }
+    return removed;
+  }
+
   function executeStagePick(stage, id) {
     var p = livePlayer(id);
     if (!p) return;
     if (stage === 'foreign') {
       if (save.event.foreignPick) { toast('이미 영입을 완료했습니다.', 'warn'); openStage('domestic'); return; }
+      removeInitialLiveCard(id);
       addCard(id, DATA.liveKey, 'impact', 4);
       save.event.foreignPick = id;
       saveGame(); renderHeader(); render(true);
@@ -3207,6 +3300,7 @@
       openStage('domestic');
     } else if (stage === 'domestic') {
       if (save.event.domesticPick) { toast('이미 영입을 완료했습니다.', 'warn'); openStage('gift'); return; }
+      removeInitialLiveCard(id);
       addCard(id, DATA.liveKey, 'impact', 4);
       save.event.domesticPick = id;
       saveGame(); renderHeader(); render(true);
