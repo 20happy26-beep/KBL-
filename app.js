@@ -1,7 +1,7 @@
 /* =====================================================================
-   KBL 경영 — v1.2.2
+   KBL 경영 — v1.3.0
    컴프야V26 감성 KBL 카드 육성 감독 시뮬레이션 (vanilla JS, 빌드 도구 없음)
-   데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json
+   데이터: data/players.json, data/teams.json, data/seasons.json, data/best5.json, data/national.json, data/retired.json
    저장: localStorage 'kbl-manage-save-v1'
    ===================================================================== */
 (function (global) {
@@ -10,7 +10,7 @@
   /* ---------------------------------------------------------------
      1. 상수 / 확률표 / 비용표
      --------------------------------------------------------------- */
-  var VERSION = 'v1.2.3';
+  var VERSION = 'v1.3.0';
   var SAVE_KEY = 'kbl-manage-save-v1';
   var TOTAL_ROUNDS = 72;                                          // 최고 랭크(월드챔피언십 1리그) 라운드 수 = 일정 최대 길이
 
@@ -102,6 +102,17 @@
 
   // 패치노트 (최신이 위)
   var PATCH_NOTES = [
+    {
+      version: 'v1.3.0', date: '2027-01-01', title: '영구결번(5성) 등급 & 영구결번 시즌 추가',
+      items: [
+        '🏆 <b>영구결번(★5) 등급</b> 추가 — KBL 10개 구단이 공식 지정한 <b>영구결번 선수 12명</b>이 <b>영구결번 시즌</b> 카드로 등장합니다.',
+        '🃏 카드 성능 — <b>★5 고정</b> · <b>능력치 ×1.10</b>(시그니처 ×1.08 위) · 최대 훈련 10 (+돌파 5) · <b>강화 +5까지 하락 없음</b> · 승급 불가 · <b>세트덱 포인트 8</b>(그 구단 프랜차이즈로 합산).',
+        '🎽 <b>영구결번 전용 카드 디자인</b> — 로열 네이비·골드 프레임, 금빛 <b>영구결번</b> 리본 배지, 등번호 메달(#6 · #10 · #12 · #32 …), 홀로그램 광택. 카드에는 <b>#등번호 · 헌액 연도 · 영구결번</b>이 표시됩니다.',
+        '🏛 <b>「🏆 영구결번 헌액」</b> — 선수단 상단 · 홈 · 스카우트에서 열리는 별도 화면. 영구결번 레전드를 골라 <b>P 80,000 + ₩8,000만 + 💠 홀로그램 큐브 3개</b>로 <b>영구결번 ★5</b> 카드를 헌액합니다(선수당 1장 · 베이스 카드 불필요).',
+        '🔎 선수단 <b>종류 필터</b>에 <b>영구결번</b> 추가 — 보유한 영구결번 카드만 모아 볼 수 있습니다. 기존 저장 데이터는 그대로 이어서 플레이됩니다.',
+        '📋 포함 12명 — 허재(원주 DB #9) · 이상민(부산 KCC #11) · 추승균(부산 KCC #4) · 김유택(울산 현대모비스 #14) · 우지원(울산 현대모비스 #10) · 양동근(울산 현대모비스 #6) · 함지훈(울산 현대모비스 #12) · 전희철(서울 SK #13) · 문경은(서울 SK #10) · 김주성(원주 DB #32) · 양희종(안양 정관장 #11) · 김현준(서울 삼성 #10).'
+      ]
+    },
     {
       version: 'v1.2.3', date: '2026-12-28', title: '로딩 스플래시 — KBL 경영 타이틀 이미지',
       items: [
@@ -258,7 +269,7 @@
     }
   ];
 
-  // 카드 종류 7종 (v1.2.0: 국대 추가)
+  // 카드 종류 8종 (v1.2.0: 국대 / v1.3.0: 영구결번 추가)
   var TYPE_SPEC = {
     live: { key: 'live', name: '라이브', coef: 1.00, train: 'star', protect: 99, fixedStar: 0, promote: true },
     season: { key: 'season', name: '시즌', coef: 1.00, train: 'star', protect: 5, fixedStar: 0, promote: true },
@@ -266,9 +277,13 @@
     signature: { key: 'signature', name: '시그니처', coef: 1.08, train: 15, protect: 5, fixedStar: 5, promote: false },
     best5: { key: 'best5', name: 'BEST5', coef: 1.05, train: 10, protect: 3, fixedStar: 5, promote: false },
     allstar: { key: 'allstar', name: '올스타', coef: 1.05, train: 10, protect: 99, fixedStar: 5, promote: false },
-    national: { key: 'national', name: '🇰🇷 국대', coef: 1.05, train: 10, protect: 5, fixedStar: 5, promote: false }
+    national: { key: 'national', name: '🇰🇷 국대', coef: 1.05, train: 10, protect: 5, fixedStar: 5, promote: false },
+    retired: { key: 'retired', name: '영구결번', coef: 1.10, train: 10, protect: 5, fixedStar: 5, promote: false }
   };
-  var TYPE_ORDER = ['live', 'season', 'impact', 'allstar', 'best5', 'signature', 'national'];
+  var TYPE_ORDER = ['live', 'season', 'impact', 'allstar', 'best5', 'signature', 'national', 'retired'];
+  // v1.3.0: 영구결번 — 시즌 값(가상 시즌 키) · 헌액 비용
+  var RETIRED_SEASON_KEY = '영구결번';
+  var RETIRED_COST = { pt: 80000, cash: 80000000, cube: 3 };
 
   // 스카우트 설정 (자금 = 원) — v1.2.0.4·v1.2.0.5: 라이브 / 시즌 2종 (국대 소집 · BEST5 영입은 전용 메뉴로 분리)
   var SCOUT = {
@@ -494,6 +509,7 @@
     liveByStar: [[], [], [], [], [], []], liveRows: [], specialPool: [],
     best5Pool: [], best5BySeason: {}, seasonStarPool: {}, eventFiveIds: [], teamIds: {},
     nationalPool: [], nationalById: {},
+    retiredPool: [], retiredById: {},
     posPickPool: { G: {}, F: {}, C: {} }
   };
   var SCHEDULE = [];   // 72 라운드 × 5경기
@@ -519,7 +535,7 @@
     }
   }
 
-  function initData(playersJson, teamsJson, seasonsJson, best5Json, nationalJson) {
+  function initData(playersJson, teamsJson, seasonsJson, best5Json, nationalJson, retiredJson) {
     // teams
     DATA.teams = (teamsJson && teamsJson.teams) || [];
     for (var i = 0; i < DATA.teams.length; i++) {
@@ -625,6 +641,39 @@
       var nentry = { id: nrow.id, name: nrow.name, seasonKey: ne.seasonKey, seasonLabel: nseason.label, note: ne.note || '', row: nrow };
       DATA.nationalPool.push(nentry);
       DATA.nationalById[nrow.id] = nentry;
+    }
+    // v1.3.0: 영구결번 풀 — retired.json (구단 공식 영구결번 선수 · '영구결번' 시즌 · ★5 고정)
+    DATA.retiredPool = [];
+    DATA.retiredById = {};
+    var rjs = retiredJson || {};
+    var rlist = rjs.players || [];
+    var rskey = RETIRED_SEASON_KEY;
+    var rseason = DATA.seasonByKey[rskey];
+    if (!rseason) {
+      rseason = { key: rskey, label: '영구결번', order: -1, rows: [], rowsById: {}, starPool: { 3: [], 4: [], 5: [] } };
+      DATA.seasonByKey[rskey] = rseason;   // 가상 시즌(스카우트 풀에는 넣지 않는다 — DATA.seasons 에는 추가하지 않음)
+    }
+    for (i = 0; i < rlist.length; i++) {
+      var rp = rlist[i];
+      if (!rp || !rp.id || !rp.name || !rp.ab) continue;
+      var rteam = teamById(rp.teamId);
+      var rrow = {
+        id: String(rp.id), name: rp.name, team: rp.teamName || (rteam ? rteam.name : (rp.teamId || '')),
+        pos: rp.pos || 'F', ovr: Number(rp.ovr) || 80,
+        ab: { sc: Number(rp.ab.sc) || 0, th: Number(rp.ab.th) || 0, ps: Number(rp.ab.ps) || 0, rb: Number(rp.ab.rb) || 0, df: Number(rp.ab.df) || 0, ft: Number(rp.ab.ft) || 0 },
+        pts: Number(rp.pts) || 0, reb: Number(rp.reb) || 0, ast: Number(rp.ast) || 0, flag: 0, teamId: rp.teamId || '',
+        seasonKey: rskey, seasonLabel: '영구결번',
+        number: rp.number, retiredYear: rp.retiredYear, retiredDate: rp.retiredDate || '', memo: rp.memo || '',
+        peakSeason: rp.peakSeason || '', peakLabel: rp.peakLabel || '', noPhoto: !!rp.noPhoto
+      };
+      rseason.rows.push(rrow);
+      rseason.rowsById[rrow.id] = rrow;
+      var rentry = {
+        id: rrow.id, name: rrow.name, number: rrow.number, retiredYear: rrow.retiredYear, retiredDate: rrow.retiredDate,
+        teamId: rrow.teamId, teamName: rrow.team, pos: rrow.pos, memo: rrow.memo, peakSeason: rrow.peakSeason, peakLabel: rrow.peakLabel, row: rrow
+      };
+      DATA.retiredPool.push(rentry);
+      DATA.retiredById[rrow.id] = rentry;
     }
     SCHEDULE = buildSchedule();
   }
@@ -1823,7 +1872,7 @@
       if (seen[uid]) continue; seen[uid] = 1;
       if (uid === c.uid) continue;
       var d = findCard(uid);
-      if (!d || d.id !== c.id) continue;
+      if (!d || d.id !== c.id || d.type === 'retired') continue;
       if (count >= ENH_MAX_MATERIALS) continue;
       count++; dupCount++; bonus += ENH_CARD_BONUS[d.star];
     }
@@ -1855,7 +1904,7 @@
       if (seen[du] || du === c.uid) continue; seen[du] = 1;
       if (usedDups.length + pv.count - pv.dupCount >= ENH_MAX_MATERIALS) break;
       var d = findCard(du);
-      if (!d || d.id !== c.id) continue;
+      if (!d || d.id !== c.id || d.type === 'retired') continue;
       usedDups.push(du);
     }
     removeCardsByUids(usedDups);
@@ -1928,7 +1977,7 @@
       var du = sel.dups[i];
       if (seen[du] || du === c.uid) continue; seen[du] = 1;
       var d = findCard(du);
-      if (!d || d.id !== c.id) continue;
+      if (!d || d.id !== c.id || d.type === 'retired') continue;
       dups.push(d);
     }
     var gain = lc * LIMIT_CARD_EXP;
@@ -2259,13 +2308,13 @@
     });
     return arr;
   }
-  // 베이스 카드: 그 선수의 국대가 아닌 보유 카드 (비선발 → 낮은 OVR 먼저)
+  // 베이스 카드: 그 선수의 국대가 아닌 보유 카드 (비선발 → 낮은 OVR 먼저) — v1.3.0: 영구결번 카드는 베이스로 쓰지 않음
   function baseCardsOfPlayer(id) {
     var out = [], i;
     if (!save) return out;
     for (i = 0; i < save.roster.length; i++) {
       var c = save.roster[i];
-      if (String(c.id) === String(id) && c.type !== 'national') out.push(c);
+      if (String(c.id) === String(id) && c.type !== 'national' && c.type !== 'retired') out.push(c);
     }
     return sortBaseCards(out);
   }
@@ -2400,6 +2449,57 @@
     var c3 = matCandidates(3, ex);
     for (var i = 0; i < c3.length && st.mat3.length < BEST5_COST.star3; i++) st.mat3.push(c3[i].card.uid);
     return st;
+  }
+
+  /* ---- v1.3.0: 🏆 영구결번 헌액 (구단 공식 영구결번 선수 → 영구결번 ★5 카드) ---- */
+  function findRetiredEntry(id) {
+    if (id === undefined || id === null) return null;
+    return DATA.retiredById[String(id)] || null;
+  }
+  function ownsRetiredCard(id) {
+    if (!save) return false;
+    for (var i = 0; i < save.roster.length; i++) {
+      if (String(save.roster[i].id) === String(id) && save.roster[i].type === 'retired') return true;
+    }
+    return false;
+  }
+  function retiredStatus(entry) {
+    var owned = entry ? ownsRetiredCard(entry.id) : false;
+    var ptOk = save.res.pt >= RETIRED_COST.pt;
+    var cashOk = save.res.cash >= RETIRED_COST.cash;
+    var cubeHave = cubeCount();
+    var cubeOk = cubeHave >= RETIRED_COST.cube;
+    return {
+      entry: entry, owned: owned, ptOk: ptOk, cashOk: cashOk,
+      cubeReq: RETIRED_COST.cube, cubeHave: cubeHave, cubeOk: cubeOk,
+      ready: !!entry && !owned && ptOk && cashOk && cubeOk
+    };
+  }
+  function retiredMissingText(st) {
+    if (!st) return '';
+    var miss = [];
+    if (st.owned) return '이미 헌액 완료';
+    if (!st.ptOk) miss.push('포인트 부족 (P ' + fmtInt(RETIRED_COST.pt) + ' 필요)');
+    if (!st.cashOk) miss.push('자금 부족 (₩' + fmtCash(RETIRED_COST.cash) + ' 필요)');
+    if (!st.cubeOk) miss.push('💠 홀로그램 큐브 부족 (' + st.cubeReq + '개 필요 · 보유 ' + st.cubeHave + '개)');
+    return miss.length ? '아직 부족: ' + miss.join(' · ') : '';
+  }
+  // 🏆 영구결번 헌액 실행 — 영구결번 ★5 카드 지급 (선수당 1장)
+  function actRetiredInduct() {
+    if (!save) return { ok: false, msg: '게임을 시작해 주세요.' };
+    var entry = ui.retiredSel ? findRetiredEntry(ui.retiredSel) : null;
+    if (!entry) return { ok: false, msg: '헌액할 영구결번 선수를 먼저 선택해 주세요.' };
+    if (ownsRetiredCard(entry.id)) return { ok: false, msg: '이미 영구결번 카드를 보유한 선수입니다. (헌액 완료)' };
+    var st = retiredStatus(entry);
+    if (!st.ptOk) return { ok: false, msg: '포인트가 부족합니다. (필요 P ' + fmtInt(RETIRED_COST.pt) + ')' };
+    if (!st.cashOk) return { ok: false, msg: '자금이 부족합니다. (필요 ₩ ' + fmtCash(RETIRED_COST.cash) + ')' };
+    if (!st.cubeOk) return { ok: false, msg: '홀로그램 큐브가 부족합니다. (필요 💠' + RETIRED_COST.cube + ' · 보유 💠' + st.cubeHave + ')' };
+    save.res.pt -= RETIRED_COST.pt;
+    save.res.cash -= RETIRED_COST.cash;
+    save.res.cube -= RETIRED_COST.cube;
+    var added = addCard(entry.id, RETIRED_SEASON_KEY, 'retired', 5);
+    saveGame();
+    return { ok: true, uid: added.card.uid, isNew: added.isNew, entry: entry, name: entry.name };
   }
 
   // 🇰🇷 국가대표 소집 실행 — 베이스 카드가 국대 ★5로 변신 (강화·훈련·스킬 유지)
@@ -2785,6 +2885,7 @@
     trainJoker: false,
     nationalSel: { id: null, baseUid: '', mat4: [], mat3: [] }, natFilter: 'all',
     best5Sel: { key: null, baseUid: '', mat3: [] }, b5Filter: 'owned',
+    retiredSel: null,
     shopQty: {},
     lastTrain: null, lastEnh: null, enhLog: [], lastPromo: null,
     scoutMode: 'live', seasonPick: 'random', scoutResult: null,
@@ -2938,25 +3039,30 @@
     if (attrs === undefined) attrs = 'data-act="card" data-uid="' + c.uid + '"';
     var lp = livePlayer(src.id);
     var liveMatch = !!(lp && lp.name === src.name);
+    var isRet = c.type === 'retired';
     // v1.2.0.1: 과거 시즌 선수도 카드의 선수 id로 사진 URL을 항상 사용 (없으면 onerror → 실루엣)
-    var hasUrl = !!src.id;
+    // v1.3.0: 영구결번 전용 사진이 없으면(noPhoto) 실루엣을 바로 사용
+    var hasUrl = !!src.id && !src.noPhoto;
     var photo = hasUrl ? playerPhotoURL(src.id) : SILHOUETTE;
     var back = liveMatch && lp.back ? String(lp.back) : '';
     var yr = seasonLabel(c.seasonKey);
+    var retNo = isRet && src.number !== undefined && src.number !== null ? String(src.number) : '';
+    var retBadge = retNo ? ('#' + retNo + (src.retiredYear ? ' · ' + src.retiredYear : '')) : yr;
     var cls = 'pcard type-' + c.type + ' star-' + c.star + (opts.cls ? ' ' + opts.cls : '');
     var h = '<div class="' + cls + '" role="button" tabindex="0" ' + attrs + '>';
     h += '<div class="pcard-photo">';
     h += '<img class="pcard-img' + (hasUrl ? '' : ' is-sil') + '" src="' + esc(photo) + '" alt="' + esc(src.name) + '" loading="lazy" onerror="KBL.photoFail(this)">';
     h += '<span class="pcard-ovr"><small>OVR</small><b>' + calc.ovr + '</b></span>';
     h += '<span class="pcard-enh">+' + c.enh + '</span>';
+    if (isRet && retNo) h += '<span class="ret-jersey" aria-label="등번호 ' + esc(retNo) + '">#' + esc(retNo) + '</span>';
     if (opts.tag) h += '<span class="pcard-tag ' + (opts.tagCls || '') + '">' + esc(opts.tag) + '</span>';
-    h += '<div class="pcard-strip"><span class="tbadge t-' + c.type + '">' + esc(spec.name) + '</span><span class="ybadge">' + esc(yr) + '</span></div>';
+    h += '<div class="pcard-strip"><span class="tbadge t-' + c.type + '">' + esc(spec.name) + '</span><span class="ybadge">' + esc(isRet ? retBadge : yr) + '</span></div>';
     h += '</div>';
     h += '<div class="pcard-body">';
     h += '<div class="pcard-top"><span class="stars s' + c.star + '">' + starsHTML(c.star) + '</span><span class="lvchip' + (c.trainLv > 0 ? ' on' : '') + '">LV ' + c.trainLv + '</span></div>';
     h += '<div class="pcard-name">' + esc(src.name) + '</div>';
     h += '<div class="pcard-meta"><span class="poschip pos-' + src.pos + '">' + src.pos + '</span>'
-      + (back ? '<span class="pcard-back">#' + esc(back) + '</span>' : '')
+      + (isRet && retNo ? '<span class="pcard-back ret">#' + esc(retNo) + '</span>' : (back ? '<span class="pcard-back">#' + esc(back) + '</span>' : ''))
       + '<span class="pcard-team"><i class="ftdot" style="background:' + esc(franchiseColor(src.teamId)) + '"></i>' + esc(src.team) + ' · ' + esc(yr) + '</span></div>';
     if (opts.foot) h += opts.foot;
     h += '</div></div>';
@@ -3278,6 +3384,7 @@
     if (ui.page) {
       if (ui.page === 'national') v.innerHTML = nationalPageHTML();
       else if (ui.page === 'best5') v.innerHTML = best5PageHTML();
+      else if (ui.page === 'retired') v.innerHTML = retiredPageHTML();
       else if (ui.page === 'pass') v.innerHTML = passPageHTML();
       else if (ui.page === 'attend') v.innerHTML = attendPageHTML();
       else if (ui.page === 'newyear') v.innerHTML = newyearPageHTML();
@@ -3377,16 +3484,18 @@
     }
 
     // --- 🏛 특별 영입 (v1.2.0.4·v1.2.0.5: 국가대표 소집 · BEST5 영입)
-    var natDone = 0, natReady = 0;
+    var natDone = 0, natReady = 0, retDone = 0;
     for (i = 0; i < DATA.nationalPool.length; i++) {
       var ne = DATA.nationalPool[i];
       if (ownsNationalCard(ne.id)) natDone++;
       else if (baseCardsOfPlayer(ne.id).length) natReady++;
     }
-    h += '<section class="panel recruit-panel"><div class="sec-head"><h2>🏛 특별 영입</h2><span class="sec-sub">국가대표 소집 · BEST5 영입</span></div>'
-      + '<p class="hint">베이스 카드와 재료를 모아 <b>🇰🇷 국대 ★5</b> · <b>⭐ BEST5 ★5</b> 카드로 변신시킵니다. — 🇰🇷 소집 완료 <b>' + natDone + '</b>명 · 베이스 카드 보유 <b>' + natReady + '</b>명</p>'
+    for (i = 0; i < DATA.retiredPool.length; i++) if (ownsRetiredCard(DATA.retiredPool[i].id)) retDone++;
+    h += '<section class="panel recruit-panel"><div class="sec-head"><h2>🏛 특별 영입</h2><span class="sec-sub">국가대표 소집 · BEST5 영입 · 영구결번 헌액</span></div>'
+      + '<p class="hint">베이스 카드와 재료를 모아 <b>🇰🇷 국대 ★5</b> · <b>⭐ BEST5 ★5</b> 카드로 변신시킵니다. — 🇰🇷 소집 완료 <b>' + natDone + '</b>명 · 베이스 카드 보유 <b>' + natReady + '</b>명<br>🏆 <b>영구결번</b>은 구단 공식 영구결번 레전드를 P·₩·💠 큐브로 바로 헌액합니다 — 헌액 완료 <b>' + retDone + '</b>명</p>'
       + '<div class="btn-row"><button type="button" class="btn btn-outline btn-lg" data-act="open-national">🇰🇷 국가대표 소집</button>'
-      + '<button type="button" class="btn btn-outline btn-lg" data-act="open-best5">⭐ BEST5 영입</button></div></section>';
+      + '<button type="button" class="btn btn-outline btn-lg" data-act="open-best5">⭐ BEST5 영입</button>'
+      + '<button type="button" class="btn btn-outline btn-lg btn-ret" data-act="open-retired">🏆 영구결번 헌액</button></div></section>';
 
     // --- 가이드 미션 미니 카드
     var gProg = guideProgress(), gClaim = guideClaimable();
@@ -3517,6 +3626,7 @@
       + '<div class="recruit-btns">'
       + '<button type="button" class="btn btn-gold btn-sm" data-act="open-national">🇰🇷 국가대표 소집</button>'
       + '<button type="button" class="btn btn-outline btn-sm" data-act="open-best5">⭐ BEST5 영입</button>'
+      + '<button type="button" class="btn btn-outline btn-sm btn-ret" data-act="open-retired">🏆 영구결번</button>'
       + '</div></div><p class="page-sub">카드 <b>' + totalCards + '장</b> · 선수 <b>' + uniquePlayers + '명</b> · 필터 결과 <b>' + list.length + '장</b> · 🃏 조커 <b>' + jokerCount() + '장</b>(별도 재화 · 선수단 목록에 나오지 않음)</p></section>';
     h += '<div class="filterbar">';
     h += '<div class="chiprow" aria-label="포지션 필터">';
@@ -3735,9 +3845,10 @@
       h += '</section>';
     }
 
-    h += '<section class="panel notice-panel"><p class="hint">🇰🇷 <b>국가대표</b>는 스카우트가 아니라 <b>「국가대표 소집」</b>으로만 획득합니다 (선수단 상단 · 홈). ⭐ <b>BEST5</b>도 <b>「BEST5 영입」</b> 전용 절차로 영입합니다 (선수단 상단 · 홈).</p>'
+    h += '<section class="panel notice-panel"><p class="hint">🇰🇷 <b>국가대표</b>는 스카우트가 아니라 <b>「국가대표 소집」</b>으로만 획득합니다 (선수단 상단 · 홈). ⭐ <b>BEST5</b>도 <b>「BEST5 영입」</b> 전용 절차로 영입합니다 (선수단 상단 · 홈). 🏆 <b>영구결번</b>은 <b>「영구결번 헌액」</b>에서 구단 공식 영구결번 레전드를 영구결번 ★5 카드로 헌액합니다.</p>'
       + '<div class="btn-row"><button type="button" class="btn btn-outline btn-sm" data-act="open-national">🇰🇷 국가대표 소집</button>'
-      + '<button type="button" class="btn btn-outline btn-sm" data-act="open-best5">⭐ BEST5 영입</button></div></section>';
+      + '<button type="button" class="btn btn-outline btn-sm" data-act="open-best5">⭐ BEST5 영입</button>'
+      + '<button type="button" class="btn btn-outline btn-sm btn-ret" data-act="open-retired">🏆 영구결번 헌액</button></div></section>';
 
     if (ui.scoutResult) h += scoutResultHTML(ui.scoutResult);
     return h;
@@ -4422,10 +4533,10 @@
     h += '<h3>🔄 벤치 7인</h3><p><b>라인업</b> 탭의 <b>🔄 벤치 7인</b> — <b>포지션 제한 없이</b> 아무 카드나(조커 제외 · 선발 5인과 같은 카드 불가) 넣을 수 있습니다. 벤치 자리를 누르면 선발 5인을 뺀 보유 카드가 OVR 순으로 열리고, 다른 벤치 자리의 선수를 고르면 서로 바뀝니다. <b>⚡ 자동 편성</b>은 선발 5인을 포지션별 최고 OVR로 채운 뒤 남은 최고 OVR 7장으로 벤치를 채웁니다.<br><b>경기 중 교체 출전</b>: 벤치 선수는 경기마다 <b>각 6~12분</b>(선발은 28~34분 · 팀 합계 200분)을 뛰며 박스스코어에 출전 시간과 함께 득점·리바운드·어시가 기록됩니다. 출전 시간 비중만큼 기여하므로 벤치 OVR이 낮으면 기여가 자연스럽게 줄어듭니다. 경기 결과 창에 <b>「🔄 벤치 교체 출전」</b> 요약이 표시됩니다.<br><b>전력</b> = 선발 5인 평균 OVR + 세트덱 그대로이며, 경기 시뮬레이션에만 <b>벤치 보너스</b> = (벤치 평균 OVR - 30) × 0.06 × (벤치 인원 ÷ 7) (최대 약 +3.6)이 소폭 더해집니다. 리그·포스트시즌 경기 모두 같습니다.</p>';
     h += '<h3>📅 출석체크</h3><p><b>홈 · 이벤트 탭</b>의 <b>「출석체크 화면 열기」</b>로 별도 화면에서 하루 1회 출석합니다(기기 로컬 날짜 YYYY-MM-DD 기준 · 매일 00:00 초기화). 7일 주기 보상판: <b>Day1</b> P 2,000 / <b>Day2</b> 훈련 카드 2★ ×2 / <b>Day3</b> P 3,000 / <b>Day4</b> 강화 카드 2★ ×2 / <b>Day5</b> P 5,000 / <b>Day6</b> 훈련 카드 3★ ×1 / <b>Day7</b> 🎟 스카우트권 ×1. 7일을 모두 받으면 다음날 다시 Day1부터 시작하고, 어제 출석하지 않으면 연속 출석이 끊겨 오늘부터 다시 Day1입니다. 연속 출석 일수 · 누적 일수 · 오늘 출석 여부 · 다음 출석까지 남은 시간이 표시됩니다.</p>';
     h += '<h3>🎆 2027 새해맞이 이벤트</h3><p><b>2026-12-28 ~ 2027-01-07</b>(실제 날짜) 기간에 <b>홈 · 이벤트 탭</b>의 배너로 들어가는 별도 화면입니다. 기간 중 <b>1회</b> 참여 보상: <b>포인트 20,270 + 자금 ₩2,027만 + 💠 홀로그램 큐브 ×1 + 🎟 스카우트권 ×1</b>. 기간이 지나면 안내 문구만 표시됩니다. — 2027년에도 KBL 경영과 함께!</p>';
-    h += '<h3>📄 서브 화면</h3><p><b>🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트</b>는 탭과 분리된 <b>전체 화면</b>으로 열립니다. 화면 위 <b>← 뒤로</b> 버튼이나 하단 탭으로 돌아올 수 있습니다.</p>';
+    h += '<h3>📄 서브 화면</h3><p><b>🇰🇷 국가대표 소집 · ⭐ BEST5 영입 · 🏆 영구결번 헌액 · 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트</b>는 탭과 분리된 <b>전체 화면</b>으로 열립니다. 화면 위 <b>← 뒤로</b> 버튼이나 하단 탭으로 돌아올 수 있습니다.</p>';
     h += '<h3>⚔️ 리그 화면 4개 서브 탭</h3><p><b>리그</b> 탭 맨 위의 서브 탭으로 화면을 나눴습니다(기본 <b>팀순위</b>, 고른 탭은 세션 동안 유지).<br><b>💠 팀순위</b> — 순위표(경기·승·패·승률·득점·실점·득실)와 🏆 포스트시즌 대진 브래킷.<br><b>📊 기록</b> — 팀별 경기당 평균 득점·실점·득실, 내 팀 선수 기록(이번 시즌 내 팀 경기 박스스코어 누적 · 경기당 평균 득점·리바운드·어시스트 · 출전 경기 수), 한 경기 최다 득점 하이라이트(팀·선수). 스틸·블록은 박스스코어에 없어 제외하고, 새 시즌이 시작되면 초기화됩니다.<br><b>📅 일정</b> — 전체 라운드 일정·결과(라운드별 5경기 · 점수 · 승자 · OT), 다음 라운드 강조, <b>「🏀 내 팀 경기만」</b> 토글, 🏆 포스트시즌 일정(시리즈별 결과·예정 경기).<br><b>🏟 경기 진행</b> — 다음 경기 패널(정규리그 · 포스트시즌)과 <b>「다음 경기 진행」</b> · <b>「라운드 진행 (5경기)」</b> 버튼, 최근 경기 결과, 시즌 종료 시 우승 패널·<b>「새 시즌 시작」</b>. 홈의 다음 경기 패널·버튼은 그대로입니다.</p>';
     h += '<h3>🃏 세트덱</h3><p>선발 5장의 <b>프랜차이즈(전신 구단 포함)</b>가 같으면 보너스! 카드 ★별 세트덱 포인트(★1 1 · ★2 2 · ★3 4 · ★4 6 · ★5 8)를, 선발 5인 중 같은 팀 카드가 <b>2장 이상</b>일 때 그 카드들의 포인트 합을 더합니다.<br>예: 2015–16 <b>원주동부</b> 카드와 2026–27 <b>원주 DB</b> 카드는 같은 세트덱(원주 DB)입니다. 카드에는 그 시즌 팀명이 표시됩니다.</p>';
-    h += '<h3>🎴 카드 종류 7종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
+    h += '<h3>🎴 카드 종류 8종</h3><div class="table-wrap"><table class="help-table"><thead><tr><th>종류</th><th>성급</th><th>계수</th><th>최대 훈련</th><th>강화 하락 보호</th><th>승급</th></tr></thead><tbody>'
       + '<tr><td>라이브</td><td>★1~5</td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>전 구간 없음</td><td>가능</td></tr>'
       + '<tr><td>시즌</td><td>★3~5<br><small>OVR 티어</small></td><td>×1.00</td><td>2/4/6/8/10 (+돌파 5)</td><td>+5까지</td><td>가능</td></tr>'
       + '<tr><td>임팩트</td><td>★4 고정</td><td>×1.04</td><td>8 (+돌파 5)</td><td>+7까지</td><td>불가</td></tr>'
@@ -4433,15 +4544,17 @@
       + '<tr><td>BEST5</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>+3까지</td><td>불가</td></tr>'
       + '<tr><td>올스타</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>전 구간 없음</td><td>불가</td></tr>'
       + '<tr><td>🇰🇷 국대</td><td>★5 고정</td><td>×1.05</td><td>10 (+돌파 5)</td><td>+5까지</td><td>불가</td></tr>'
+      + '<tr><td>🏆 영구결번</td><td>★5 고정<br><small>영구결번 시즌</small></td><td>×1.10</td><td>10 (+돌파 5)</td><td>+5까지</td><td>불가</td></tr>'
       + '</tbody></table></div>'
       + '<p>카드 기본 능력치 = round(잠재 능력치 × ★계수[0.70/0.78/0.86/0.93/1.00] × 종류 보정). 카드 OVR = 6능력치 가중평균(득점 .30 · 3점 .15 · 패스 .15 · 리바운드 .20 · 수비 .15 · 자유투 .05) + 훈련·강화 상승분.</p>';
     h += '<h3>🎓 훈련</h3><p>훈련 카드(★1 100 / ★2 500 / ★3 2,000 / ★4 10,000 / ★5 50,000 EXP)를 최대 10장까지 넣어 게이지를 채웁니다. 가득 차면 <b>레벨업</b>: 포인트 <b>1,000 × (현재 LV + 1)</b> 소모, 6능력치에 <b>총 +3</b> 무작위 분배(0.5 단위). 실패 없음.<br>필요 경험치: LV0→1 1,000 / 1→2 2,000 / 2→3 3,000 / 3→4 4,500 / 4→5 6,000 / 5→6 8,000 / 6→7 10,000 / 7→8 12,500 / 8→9 15,000 / 9→10 18,000 …<br>최대 레벨에서 <b>훈련 돌파권</b> 1장 → 최대 레벨 +5. 최대 레벨 도달 시 <b>재분배권</b> 1장으로 훈련 능력치를 다시 무작위 분배.</p>';
     h += '<h3>⚒ 강화</h3><p>강화 카드(★1 +2%p / ★2 +4%p / ★3 +7%p / ★4 +10%p / ★5 +15%p)를 최대 10장 넣고 강화합니다. 기본 확률: +0→1 95% / +1→2 90% / +2→3 85% / +3→4 80% / +4→5 70% / +5→6 60% / +6→7 50% / +7→8 40% / +8→9 30% / +9→10 25%.<br>실패하면 다음 확률 +3%p 누적(최대 +10%p). 성공 시 강화 +1, 능력치 총 +2(0.5 단위, 잠재 능력치 가중) 상승. <b>강화 크리티컬</b> 기본 5% + 동일 선수 카드 1장당 +10%p → 성공 시 +2 강화.<br>실패 하락: 보호 구간을 넘으면 1~2단계 하락(보호 구간 아래로는 내려가지 않음). 스킬 레벨은 강화 +3·+5·+7·+9에서 +1.</p>';
     h += '<h3>🔓 한계 돌파</h3><p>최대 강화(+5)에 도달하면 같은 선수 카드 또는 <b>한계 돌파 카드</b>(2,000 EXP)로 경험치를 채워 최대 강화 +1 (최대 +10). 요구 경험치: ★1 200 / ★2 400 / ★3 1,000 / ★4 2,000 / ★5 3,000, 단 9→10 구간은 2배(★5 기준 6,000). 같은 선수 카드 재료는 그 카드의 ★ 경험치 (★1 200 … ★5 3,000).</p>';
-    h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타·국대)는 성급 고정으로 승급 불가.</p>';
+    h += '<h3>⬆️ 승급</h3><p>라이브·시즌 카드는 <b>같은 선수 · 같은 시즌 · 같은 종류</b> 카드 2장을 합쳐 ★+1 (최대 ★5). 특수 카드(임팩트·시그니처·BEST5·올스타·국대·영구결번)는 성급 고정으로 승급 불가.</p>';
     h += '<h3>🎯 스카우트</h3><p><b>라이브</b> 1회 ₩800만 / 10회 ₩6,400만 — 종류: 라이브 90% · 임팩트 6% · 올스타 3% · 시그니처 1% (특수는 4~5성 26명 풀). 라이브 등급: ★5 3% · ★4 10% · ★3 22% · ★2 30% · ★1 35%.<br><b>시즌</b> 1회 ₩800만 / 10회 ₩6,400만 — 30개 시즌 중 무작위(균등)로 한 시즌을 뽑아 카드 지급, 등급 ★5 8% · ★4 27% · ★3 65% (OVR 티어).<br><small class="dim">v1.2.0.4·v1.2.0.5: 국대 · BEST5 스카우트는 없어졌습니다 — 🇰🇷 국대는 <b>국가대표 소집</b>, ⭐ BEST5는 <b>BEST5 영입</b>으로만 획득합니다 (선수단 상단 · 홈).</small></p>';
     h += '<h3>🇰🇷 국가대표 소집</h3><p><b>선수단 상단 · 홈</b>의 <b>「🇰🇷 국가대표 소집」</b>에서 국대 후보 ' + DATA.nationalPool.length + '명 중 1명을 고르고 <b>베이스 카드 1장</b>(그 선수의 국대가 아닌 보유 카드) + <b>P 50,000</b> + <b>₩5,000만</b> + <b>4★ 카드 1장(아무거나)</b> + <b>3★ 카드 5장(아무거나)</b>을 넣으면 베이스 카드가 <b>국대 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가)로 변신합니다. 강화 · 훈련 레벨 · 스킬은 그대로 유지됩니다. 이미 국대 카드를 가진 선수는 <b>소집 완료</b>. 국대 카드는 소집으로만 획득합니다.</p>';
     h += '<h3>⭐ BEST5 영입</h3><p><b>선수단 상단 · 홈</b>의 <b>「⭐ BEST5 영입」</b>에서 역대 베스트 5 수상자 152장(선수 + 시즌) 중 1명을 고르고 <b>베이스 카드 1장</b>(그 BEST5의 <b>선수 id + 시즌</b>이 일치하는 보유 카드) + <b>💠 홀로그램 큐브 N개</b>(그 선수 시즌 OVR 기준: 74 이하 1 · 75~79 2 · 80~84 3 · 85~89 4 · 90 이상 5개) + <b>P 30,000</b> + <b>₩5,000만</b> + <b>3★ 카드 10장(아무거나)</b>을 넣으면 베이스 카드가 <b>BEST5 ★5</b>(능력치 ×1.05 · 최대 훈련 10 · 강화 +3 보호 · 승급 불가)로 변신합니다.</p>';
+    h += '<h3>🏆 영구결번 헌액</h3><p><b>선수단 상단 · 홈 · 스카우트</b>의 <b>「🏆 영구결번 헌액」</b>에서 KBL 10개 구단이 공식 지정한 <b>영구결번 선수 ' + DATA.retiredPool.length + '명</b> 중 1명을 골라 <b>P ' + fmtInt(RETIRED_COST.pt) + ' + ₩' + fmtCash(RETIRED_COST.cash) + ' + 💠 홀로그램 큐브 ' + RETIRED_COST.cube + '개</b>를 내면 <b>영구결번 ★5</b> 카드를 헌액합니다(베이스 카드 불필요 · 선수당 1장).<br>영구결번 카드는 <b>영구결번 시즌</b> · ★5 고정 · <b>능력치 ×1.10</b> · 최대 훈련 10 (+돌파 5) · <b>강화 +5까지 하락 없음</b> · 승급 불가 · <b>세트덱 포인트 8</b>(그 구단 프랜차이즈로 합산)이며, 카드에 <b>#등번호 · 헌액 연도 · 영구결번</b>이 표시됩니다. 영구결번 카드는 강화·한계 돌파의 동일 선수 재료로 쓰이지 않습니다.<br><small class="dim">수록 (' + esc(DATA.retiredPool.map(function (e) { return e.name + '(' + e.teamName + ' #' + e.number + ')'; }).join(' · ')) + ') — 미승계·철회된 번호는 제외.</small></p>';
     h += '<h3>🛒 상점 · 🃏 조커 카드 · 💠 홀로그램 큐브</h3><p><b>상점</b> 탭에서 포인트·자금으로 <b>훈련 돌파권 · 한계 돌파 카드 · 훈련 재분배권 · 홀로그램 큐브(💠)</b>와 <b>훈련/강화 카드 2★·3★·4★</b>, <b>조커 카드 ★1~★5</b>를 수량을 골라 구매합니다(구매 확인 → 즉시 지급).<br><b>💠 홀로그램 큐브</b>는 BEST5 영입 재료 — 주간 패스 7일차 ×1, 월간 패스 7·14·21·28일차 ×1 · 30일차 ×2, 상점에서 획득합니다.<br><b>🃏 조커 카드</b> — OVR <b>?</b> · 능력치 없음. <b>어떤 카드든 1장 대체</b>: 국가대표 소집 4★·3★ 자리 · BEST5 영입 3★ 자리(빈 자리 자동 대체), 훈련·강화 재료 자리(<b>「🃏 조커 사용」</b> 토글). ★ 등급과 무관하게 1장 = 아무 카드 1장. <b>경기 출전 · 라인업 등록 불가</b>.</p>';
     h += '<h3>🎫 주간·월간 패스</h3><p><b>이벤트 탭</b>의 <b>「🎫 패스 화면 열기」</b>로 들어가는 별도 화면에서 게임 <b>자금</b>으로 구매합니다(현금 결제 없음). <b>주간 패스</b> ₩2,000만 · 7일 — 구매 즉시 포인트 5,000 + 훈련 카드 2★ 2장 + 강화 카드 2★ 2장, 매일 포인트 2,000 + 훈련/강화 카드, 7일차 스카우트권 1장 + <b>💠 홀로그램 큐브 1개</b>.<br><b>월간 패스</b> ₩8,000만 · 30일 — 구매 즉시 포인트 15,000 + 훈련 카드 3★ 2장 + 강화 카드 3★ 2장, 매일 포인트 5,000 + 훈련/강화 카드 2★ 2장, 7·14·21·28일차 스카우트권 1장 + <b>💠 큐브 1개</b>, 30일차 완주 보너스(포지션 선택권 1장 + 훈련/강화 카드 4★ 1장 + <b>💠 큐브 2개</b>).<br>일일 보상은 <b>하루에 1회</b>만 받을 수 있고(실제 날짜 기준 · 오늘 수령 기록 YYYY-MM-DD), 남은 일수 D-N과 오늘 수령 여부가 표시됩니다. 기간이 끝나면 다시 구매할 수 있습니다.</p>';
     h += '<h3>🪜 리그 랭크 · 경기수</h3><p>랭크 24단계 — 루키 3~1 · 아마추어 3~1 · 세미프로 3~1 · 익스트림 3~1 · 프로 3~1 · 마스터 3~1 · 그랜드마스터 3~1 · 월드챔피언십 3~1리그. 시작 랭크는 <b>루키 3리그</b>입니다.<br><b>랭크 묶음(단어)별 시즌 경기수</b>: 루키 <b>9</b> / 아마추어 <b>18</b> / 세미프로 <b>27</b> / 익스트림 <b>36</b> / 프로 <b>45</b> / 마스터 <b>54</b> / 그랜드마스터 <b>63</b> / 월드챔피언십 <b>72</b> 경기(라운드) — 팀당 경기수 = 라운드 수(10팀 · 라운드당 5경기), 같은 묶음의 3·2·1부는 같습니다. 상대별 최대한 고르게, 홈/원정 균형을 맞춘 일정을 씁니다.</p>';
@@ -5100,24 +5213,111 @@
       + '<div class="subpage-body">' + best5BodyHTML() + '</div>';
   }
 
+  /* ---- v1.3.0: 🏆 영구결번 헌액 ---- */
+  function retiredPanelHTML(entry) {
+    var st = retiredStatus(entry);
+    var pv = makePreview(entry.id, RETIRED_SEASON_KEY, 'retired', 5);
+    var pcalc = cardCalc(pv);
+    var ryr = entry.retiredYear ? String(entry.retiredYear) + '년' : '';
+    var rdt = entry.retiredDate ? ' (' + entry.retiredDate + ')' : '';
+    var h = '<div class="rc-panel ret-panel">';
+    h += '<div class="rc-top">';
+    h += '<div class="rc-card">' + cardShellHTML(pv, pcalc, '', { cls: 'pcard-big', tag: '🏆 영구결번', tagCls: 'is-ff' }) + '</div>';
+    h += '<div class="rc-info">';
+    h += '<div class="rc-name">' + esc(entry.name) + ' <span class="rc-flag">🏆</span></div>';
+    h += '<div class="rc-meta">' + esc(entry.teamName) + ' · <b>#' + esc(String(entry.number)) + '</b> · ' + esc(ryr) + ' 영구결번 · ' + esc(entry.pos) + '<br>'
+      + '전성기 ' + esc(entry.peakLabel || '—') + ' · 전성기 OVR ' + entry.row.ovr + ' → <b>영구결번 ★5 OVR ' + pcalc.ovr + '</b></div>';
+    if (entry.memo) h += '<p class="rc-note">🏆 ' + esc(entry.memo) + '</p>';
+    h += '<p class="hint">영구결번 시즌 · <b>★5 고정</b>(능력치 ×1.10 · 최대 훈련 10 · 강화 +5 보호 · 승급 불가) · 세트덱 포인트 8 · ' + esc(entry.teamName) + ' 프랜차이즈로 합산' + (entry.retiredDate ? ' · 헌액일 ' + esc(entry.retiredDate) : '') + '</p>';
+    h += '</div></div>';
+
+    if (st.owned) {
+      h += '<div class="notice ok">✅ 이미 영구결번 카드를 보유한 선수입니다 — 헌액 완료. 영구결번 카드는 선수당 1장입니다.</div>';
+    } else {
+      h += '<div class="req-list">';
+      h += reqRowHTML(st.ptOk, '포인트', fmtInt(RETIRED_COST.pt) + ' P', '보유 ' + fmtInt(save.res.pt) + ' P');
+      h += reqRowHTML(st.cashOk, '자금', '₩ ' + fmtCash(RETIRED_COST.cash), '보유 ₩ ' + fmtCash(save.res.cash));
+      h += reqRowHTML(st.cubeOk, '💠 홀로그램 큐브', RETIRED_COST.cube + '개', '보유 ' + st.cubeHave + '개');
+      h += '</div>';
+      h += '<div class="btn-row rc-actions">'
+        + '<button type="button" class="btn btn-gold btn-lg rc-go" data-act="ret-induct"' + (st.ready ? '' : ' disabled') + '>🏆 영구결번 헌액</button>'
+        + '</div>';
+      if (!st.ready) h += '<p class="hint center rc-why">' + esc(retiredMissingText(st)) + '</p>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function retiredBodyHTML() {
+    var pool = DATA.retiredPool || [];
+    var rows = [], i;
+    for (i = 0; i < pool.length; i++) {
+      var e = pool[i];
+      var st = retiredStatus(e);
+      rows.push({ e: e, owned: st.owned, ready: st.ready, st: st });
+    }
+    rows.sort(function (a, b) {
+      var pa = a.owned ? 2 : (a.ready ? 0 : 1), pb = b.owned ? 2 : (b.ready ? 0 : 1);
+      if (pa !== pb) return pa - pb;
+      var ya = Number(a.e.retiredYear) || 0, yb = Number(b.e.retiredYear) || 0;
+      if (yb !== ya) return yb - ya;
+      return String(a.e.name).localeCompare(String(b.e.name), 'ko');
+    });
+    var doneN = 0, readyN = 0;
+    for (i = 0; i < rows.length; i++) { if (rows[i].owned) doneN++; else if (rows[i].ready) readyN++; }
+    var h = '<div class="sub-body">';
+    h += '<div class="rc-sum"><span>🏆 헌액 완료 <b>' + doneN + '</b></span><span>헌액 가능 <b>' + readyN + '</b></span><span>보유 P <b>' + fmtInt(save.res.pt) + '</b></span><span>보유 ₩ <b>' + fmtCash(save.res.cash) + '</b></span><span>💠 큐브 <b>' + cubeCount() + '</b></span></div>';
+    h += '<div class="rc-cand-list">';
+    if (!rows.length) h += '<div class="empty-box"><p>영구결번 데이터가 없습니다.</p></div>';
+    for (i = 0; i < rows.length; i++) {
+      var r = rows[i], en = r.e;
+      var pv = cardCalc(makePreview(en.id, RETIRED_SEASON_KEY, 'retired', 5));
+      var selected = ui.retiredSel && ui.retiredSel === en.id;
+      var stateCls = r.owned ? 'done' : (r.ready ? 'ready' : 'none');
+      var stateLab = r.owned ? '헌액 완료' : (r.ready ? '헌액 가능' : '자원 부족');
+      h += '<div class="rc-item' + (selected ? ' open' : '') + '">';
+      h += '<button type="button" class="rc-cand ' + stateCls + '" data-act="ret-cand" data-id="' + esc(en.id) + '">'
+        + '<span class="rc-c-ico">🏆</span>'
+        + '<span class="rc-c-main"><b>' + esc(en.name) + ' <em class="ret-no-inline">#' + esc(String(en.number)) + '</em></b><small>' + esc(en.teamName) + ' · ' + esc(String(en.retiredYear)) + ' 영구결번 · ' + esc(en.pos) + ' · 전성기 OVR ' + en.row.ovr + ' → ★5 OVR <b>' + pv.ovr + '</b></small></span>'
+        + '<span class="rc-c-state ' + stateCls + '">' + stateLab + '</span>'
+        + '<span class="rc-c-arrow">' + (selected ? '▲' : '▼') + '</span>'
+        + '</button>';
+      if (selected) h += retiredPanelHTML(en);
+      h += '</div>';
+    }
+    h += '</div>';
+    h += '<p class="hint center">구단 공식 영구결번 ' + pool.length + '명 · 영구결번 시즌 · ★5 고정 · 능력치 ×1.10 · 세트덱 포인트 8 · 헌액 비용 P ' + fmtInt(RETIRED_COST.pt) + ' + ₩' + fmtCash(RETIRED_COST.cash) + ' + 💠 큐브 ' + RETIRED_COST.cube + '개</p>';
+    h += '</div>';
+    return h;
+  }
+
+  function retiredPageHTML() {
+    var pool = DATA.retiredPool || [];
+    return subpageHeadHTML('🏆 영구결번 헌액', '구단 공식 영구결번 ' + pool.length + '명 · P ' + fmtInt(RETIRED_COST.pt) + ' + ₩' + fmtCash(RETIRED_COST.cash) + ' + 💠 큐브 ' + RETIRED_COST.cube + '개 → 🏆 영구결번 ★5 (능력치 ×1.10 · 영구결번 시즌)')
+      + '<div class="subpage-body">' + retiredBodyHTML() + '</div>';
+  }
+
   function fanfareHTML(m) {
     var c = findCard(m.uid);
     if (!c) return '<div class="modal-overlay" id="modalOverlay"><div class="sheet sheet-narrow">' + sheetWrap('연출', '<div class="notice">카드를 찾을 수 없습니다.</div>') + '</div></div>';
     var calc = cardCalc(c), src = calc.src;
-    var isNat = m.theme !== 'best5';
-    var title = isNat ? '🇰🇷 대한민국 대표팀 소집!' : '⭐ BEST5 영입!';
-    var sub = isNat ? '국대 ★5 카드 탄생' : 'BEST5 ★5 카드 탄생';
-    var em = isNat ? '🇰🇷' : '⭐';
-    return '<div class="modal-overlay ff-overlay" id="modalOverlay"><div class="fanfare ' + (isNat ? 'ff-national' : 'ff-best5') + '">'
+    var theme = m.theme === 'best5' ? 'best5' : (m.theme === 'retired' ? 'retired' : 'national');
+    var isRet = theme === 'retired';
+    var isNat = theme === 'national';
+    var title = isRet ? '🏆 영구결번 헌액!' : (isNat ? '🇰🇷 대한민국 대표팀 소집!' : '⭐ BEST5 영입!');
+    var sub = isRet ? '영구결번 ★5 카드 탄생' : (isNat ? '국대 ★5 카드 탄생' : 'BEST5 ★5 카드 탄생');
+    var em = isRet ? '🏆' : (isNat ? '🇰🇷' : '⭐');
+    var hint = isRet ? '능력치 ×1.10 · 강화×훈련×스킬 유지 · 최대 훈련 10 · 강화 +5 보호' : ('능력치 ×1.05 · 강화·훈련·스킬 유지' + (isNat ? ' · 최대 훈련 10 · 강화 +5 보호' : ' · 최대 훈련 10 · 강화 +3 보호'));
+    return '<div class="modal-overlay ff-overlay" id="modalOverlay"><div class="fanfare ff-' + theme + '">'
       + '<div class="ff-bg"></div>'
       + '<div class="ff-rays"></div>'
       + '<div class="ff-ring"></div>'
       + '<div class="ff-emblem">' + em + '</div>'
       + '<div class="ff-flash"></div>'
       + '<div class="ff-title">' + title + '</div>'
-      + '<div class="ff-sub">' + esc(src.name) + ' — ' + sub + ' · ' + esc(seasonLabel(c.seasonKey)) + '</div>'
-      + '<div class="ff-card">' + cardShellHTML(c, calc, '', { cls: 'pcard-big', tag: isNat ? '🇰🇷 국대' : '⭐ BEST5', tagCls: 'is-ff' }) + '</div>'
-      + '<div class="ff-hint">능력치 ×1.05 · 강화·훈련·스킬 유지' + (isNat ? ' · 최대 훈련 10 · 강화 +5 보호' : ' · 최대 훈련 10 · 강화 +3 보호') + '</div>'
+      + '<div class="ff-sub">' + esc(src.name) + (isRet && src.number !== undefined ? ' #' + esc(String(src.number)) : '') + ' — ' + sub + ' · ' + esc(seasonLabel(c.seasonKey)) + '</div>'
+      + '<div class="ff-card">' + cardShellHTML(c, calc, '', { cls: 'pcard-big', tag: isRet ? '🏆 영구결번' : (isNat ? '🇰🇷 국대' : '⭐ BEST5'), tagCls: 'is-ff' }) + '</div>'
+      + '<div class="ff-hint">' + hint + '</div>'
       + '<button type="button" class="btn btn-primary btn-lg ff-btn" data-act="modal-close">확인</button>'
       + '</div></div>';
   }
@@ -5219,6 +5419,7 @@
       case 'best5': return 'KBL 베스트 5(BEST5) ★5 고정 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 +3까지 하락 없음 · 승급 불가';
       case 'allstar': return '올스타 ★5 고정 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 실패 하락 없음 · 승급 불가';
       case 'national': return '국대 ★5 고정 · 실제 국가대표 선발 선수 · 능력치 ×1.05 · 최대 훈련 10 (+돌파 5) · 강화 +5까지 하락 없음 · 승급 불가';
+      case 'retired': return '영구결번 ★5 고정 · 구단 공식 영구결번 선수' + (c && cardSrc(c) && cardSrc(c).number !== undefined ? ' (#' + cardSrc(c).number + (cardSrc(c).retiredYear ? ' · ' + cardSrc(c).retiredYear + '년 헌액' : '') + ')' : '') + ' · 영구결번 시즌 · 능력치 ×1.10 · 최대 훈련 10 (+돌파 5) · 강화 +5까지 하락 없음 · 승급 불가';
       default: return '';
     }
   }
@@ -5244,27 +5445,31 @@
     var src = calc.src, spec = calc.spec;
     var lp = livePlayer(src.id);
     var liveMatch = !!(lp && lp.name === src.name);
-    var photo = src.id ? playerPhotoURL(src.id) : SILHOUETTE;
+    var photo = src.id && !src.noPhoto ? playerPhotoURL(src.id) : SILHOUETTE;
     var yr = seasonLabel(c.seasonKey);
+    var isRet = c.type === 'retired';
+    var retNo = isRet && src.number !== undefined && src.number !== null ? String(src.number) : '';
     var fname = franchiseName(src.teamId);
     var tab = m.tab || 'train';
-    var head = '<div class="sheet-head"><h2 class="sheet-title">' + esc(src.name) + '<span class="sheet-sub">' + esc(spec.name) + ' · ' + esc(yr) + '</span></h2>'
+    var head = '<div class="sheet-head"><h2 class="sheet-title">' + esc(src.name) + '<span class="sheet-sub">' + esc(spec.name) + ' · ' + (isRet ? ('#' + esc(retNo || '-') + (src.retiredYear ? ' · ' + esc(String(src.retiredYear)) + '년 헌액' : '')) : esc(yr)) + '</span></h2>'
       + '<button type="button" class="sheet-x" data-act="modal-close" aria-label="닫기">✕</button></div>';
     var b = '';
     b += '<div class="detail-top">';
-    b += '<div class="detail-photo type-' + c.type + ' star-' + c.star + '"><img src="' + esc(photo) + '" alt="' + esc(src.name) + '" onerror="KBL.photoFail(this)">'
-      + '<span class="tbadge t-' + c.type + '">' + esc(spec.name) + '</span><span class="ybadge">' + esc(yr) + '</span></div>';
+    b += '<div class="detail-photo type-' + c.type + ' star-' + c.star + '"><img src="' + esc(photo) + '" alt="' + esc(src.name) + '"' + (src.id && !src.noPhoto ? '' : ' class="is-sil"') + ' onerror="KBL.photoFail(this)">'
+      + (isRet && retNo ? '<span class="ret-jersey" aria-label="등번호 ' + esc(retNo) + '">#' + esc(retNo) + '</span>' : '')
+      + '<span class="tbadge t-' + c.type + '">' + esc(spec.name) + '</span><span class="ybadge">' + esc(retNo ? ('#' + retNo + (src.retiredYear ? ' · ' + src.retiredYear : '')) : yr) + '</span></div>';
     b += '<div class="detail-info">';
     b += '<div class="detail-row1"><span class="stars s' + c.star + '">' + starsHTML(c.star) + '</span><span class="poschip pos-' + src.pos + '">' + src.pos + '</span>'
-      + (liveMatch && lp.back ? '<span class="backno">#' + esc(String(lp.back)) + '</span>' : '') + '</div>';
-    b += '<div class="detail-ovr"><small>OVR</small><b>' + calc.ovr + '</b>' + (calc.ovr !== src.ovr ? '<span class="ovr-pot">시즌 OVR ' + src.ovr + '</span>' : '') + '</div>';
-    b += '<p class="detail-meta">' + esc(src.team) + ' · ' + esc(yr) + '<br><span class="dim">프랜차이즈 ' + esc(fname) + '</span></p>';
+      + (isRet && retNo ? '<span class="backno ret">#' + esc(retNo) + '</span>' : (liveMatch && lp.back ? '<span class="backno">#' + esc(String(lp.back)) + '</span>' : '')) + '</div>';
+    b += '<div class="detail-ovr"><small>OVR</small><b>' + calc.ovr + '</b>' + (calc.ovr !== src.ovr ? '<span class="ovr-pot">' + (isRet ? '전성기 OVR ' : '시즌 OVR ') + src.ovr + '</span>' : '') + '</div>';
+    b += '<p class="detail-meta">' + esc(src.team) + ' · ' + (isRet ? ('#' + esc(retNo || '-') + ' 영구결번' + (src.retiredYear ? ' · ' + esc(String(src.retiredYear)) + '년 헌액' : '')) : esc(yr)) + '<br><span class="dim">프랜차이즈 ' + esc(fname) + (isRet && src.peakLabel ? ' · 전성기 ' + esc(src.peakLabel) : '') + '</span></p>';
     var luSlot = starterUidMap()[c.uid];
     var bIdx = benchUidMap()[c.uid];
     b += '<div class="detail-badges">' + (luSlot !== undefined ? '<span class="badge starter">👥 선발 · ' + LINEUP_SLOTS[luSlot].name + '</span>' : (bIdx !== undefined ? '<span class="badge bench">🔄 벤치 ' + (bIdx + 1) + '</span>' : '')) + '<span class="badge">강화 +' + c.enh + ' / +' + calc.maxEnh + '</span><span class="badge">훈련 LV ' + c.trainLv + ' / ' + calc.maxTrain + '</span>'
-      + '<span class="badge sd">🃏 세트덱 포인트 ' + setPointOf(c) + '</span><span class="badge">' + '잠재 ' + esc(src.pos) + ' OVR ' + src.ovr + '</span></div>';
+      + '<span class="badge sd">🃏 세트덱 포인트 ' + setPointOf(c) + '</span><span class="badge">' + (isRet ? '전성기 ' : '잠재 ') + esc(src.pos) + ' OVR ' + src.ovr + '</span></div>';
     b += '</div></div>';
     b += '<p class="type-desc"><b>' + esc(spec.name) + '</b> — ' + esc(typeDesc(c)) + '</p>';
+    if (isRet) b += '<div class="ret-memo"><b>🏆 ' + esc(String(src.retiredYear || '')) + '년 영구결번 · #' + esc(retNo || '-') + '</b>' + (src.memo ? '<br>' + esc(src.memo) : '') + '</div>';
     b += statListHTML(calc);
     b += '<div class="skill-row"><span class="skill-chip">🎯 ' + esc(calc.skill.name) + ' <b>Lv.' + calc.skill.lv + '</b></span><span class="hint">강화 +3·+5·+7·+9 달성 시 스킬 레벨 +1</span></div>';
     b += '<div class="dtab-bar">'
@@ -5421,7 +5626,7 @@
           + stepperHTML('enh-step', 'data-star="' + s + '"', sel, sel <= 0, sel >= maxOwn || pv.count >= ENH_MAX_MATERIALS) + '</div>';
       }
       var dups = [];
-      for (var i = 0; i < save.roster.length; i++) { var x = save.roster[i]; if (x.uid !== c.uid && x.id === c.id) dups.push(x); }
+      for (var i = 0; i < save.roster.length; i++) { var x = save.roster[i]; if (x.uid !== c.uid && x.id === c.id && x.type !== 'retired') dups.push(x); }
       if (dups.length) {
         h += '<h3 class="tp-sec">동일 선수 카드 <small>1장당 크리티컬 +' + ENH_CRIT_DUP + '%p · 성공 시 +2 강화</small></h3><div class="dup-list">';
         for (i = 0; i < dups.length; i++) {
@@ -5481,7 +5686,7 @@
         + stepperHTML('lb-step', '', lc, lc <= 0, lc >= (save.res.limitCard || 0) || total >= req) + '</div>';
 
       var allDups = [];
-      for (i = 0; i < save.roster.length; i++) if (save.roster[i].uid !== c.uid && save.roster[i].id === c.id) allDups.push(save.roster[i]);
+      for (i = 0; i < save.roster.length; i++) if (save.roster[i].uid !== c.uid && save.roster[i].id === c.id && save.roster[i].type !== 'retired') allDups.push(save.roster[i]);
       if (allDups.length) {
         h += '<h3 class="tp-sec">같은 선수 카드 <small>카드 ★만큼 경험치 (★1 200 … ★5 3,000)</small></h3><div class="dup-list">';
         for (i = 0; i < allDups.length; i++) {
@@ -5704,7 +5909,7 @@
           try { global.localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
           save = null; ui.modal = null; ui.confirmBack = null; ui.tab = 'home'; ui.page = null;
           ui.onboardName = ''; ui.onboardTeam = null; ui.scoutResult = null; ui.seasonPick = 'random'; ui.scoutMode = 'live';
-          ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] }; ui.natFilter = 'all'; ui.best5Sel = { key: null, baseUid: '', mat3: [] }; ui.b5Filter = 'owned'; ui.shopQty = {};
+          ui.nationalSel = { id: null, baseUid: '', mat4: [], mat3: [] }; ui.natFilter = 'all'; ui.best5Sel = { key: null, baseUid: '', mat3: [] }; ui.b5Filter = 'owned'; ui.retiredSel = null; ui.shopQty = {};
           renderModal(); render();
           toast('새 감독으로 다시 시작합니다.', 'ok');
         }
@@ -6038,6 +6243,42 @@
       render();
       return;
     }
+    // ---- v1.3.0: 🏆 영구결번 헌액
+    if (act === 'open-retired') {
+      ui.retiredSel = null;
+      ui.modal = null; ui.confirmBack = null;
+      ui.page = 'retired';
+      render();
+      return;
+    }
+    if (act === 'ret-cand') {
+      var retId = node.getAttribute('data-id');
+      ui.retiredSel = (ui.retiredSel === retId) ? null : retId;
+      refreshSub();
+      return;
+    }
+    if (act === 'ret-induct') {
+      var retEntry = ui.retiredSel ? findRetiredEntry(ui.retiredSel) : null;
+      if (!retEntry) return;
+      var retSt = retiredStatus(retEntry);
+      if (!retSt.ready) { toast(retiredMissingText(retSt) || '자원이 부족합니다.', 'warn'); return; }
+      confirmAction({
+        title: '🏆 ' + retEntry.name + ' 영구결번 헌액 (#' + retEntry.number + ')',
+        html: '<b>' + esc(retEntry.name) + '</b> · ' + esc(retEntry.teamName) + ' · #' + esc(String(retEntry.number)) + ' · ' + esc(String(retEntry.retiredYear)) + '년 영구결번<br>'
+          + '소모: P ' + fmtInt(RETIRED_COST.pt) + ' · ₩' + fmtCash(RETIRED_COST.cash) + ' · 💠 홀로그램 큐브 ' + RETIRED_COST.cube + '개<br>'
+          + '<b>영구결번 ★5</b> 카드(영구결번 시즌 · 능력치 ×1.10 · 세트덱 8)가 선수단에 합류합니다.<br>'
+          + '<small>선수당 1장만 헌액할 수 있습니다.</small>',
+        okLabel: '헌액', cancelLabel: '취소',
+        onOk: function () {
+          var retRes = actRetiredInduct();
+          if (!retRes.ok) { toast(retRes.msg, 'warn'); refreshSub(); return; }
+          ui.retiredSel = null;
+          ui.modal = { kind: 'fanfare', theme: 'retired', uid: retRes.uid };
+          renderHeader(); render(true); renderModal();
+        }
+      });
+      return;
+    }
     // ---- v1.2.1: 🎫 패스 · 📅 출석체크 · 🎆 새해 이벤트 — 별도 화면(page)
     if (act === 'open-pass') { ui.modal = null; ui.confirmBack = null; ui.page = 'pass'; render(); return; }
     if (act === 'open-attend') { ui.modal = null; ui.confirmBack = null; ui.page = 'attend'; render(); return; }
@@ -6342,7 +6583,7 @@
     if (!v) return;
     v.innerHTML = '<div class="fatal"><div class="fatal-ico">🏀</div><h1>데이터를 불러오지 못했습니다</h1>'
       + '<p>' + esc(err && err.message ? err.message : String(err)) + '</p>'
-      + '<p class="hint">이 게임은 <code>data/players.json</code>, <code>data/teams.json</code>, <code>data/seasons.json</code>, <code>data/best5.json</code>, <code>data/national.json</code> 을 불러와야 동작합니다. 저장소(GitHub Pages)나 로컬 서버에서 열어 주세요.</p>'
+      + '<p class="hint">이 게임은 <code>data/players.json</code>, <code>data/teams.json</code>, <code>data/seasons.json</code>, <code>data/best5.json</code>, <code>data/national.json</code>, <code>data/retired.json</code> 을 불러와야 동작합니다. 저장소(GitHub Pages)나 로컬 서버에서 열어 주세요.</p>'
       + '<button type="button" class="btn btn-primary" data-act="reload">다시 시도</button></div>';
   }
 
@@ -6381,9 +6622,10 @@
     if (typeof global.fetch !== 'function') { showFatal(new Error('fetch 를 지원하지 않는 브라우저입니다.')); return; }
     Promise.all([
       fetchJson('data/players.json'), fetchJson('data/teams.json'),
-      fetchJson('data/seasons.json'), fetchJson('data/best5.json'), fetchJson('data/national.json')
+      fetchJson('data/seasons.json'), fetchJson('data/best5.json'), fetchJson('data/national.json'),
+      fetchJson('data/retired.json')
     ]).then(function (arr) {
-      initData(arr[0], arr[1], arr[2], arr[3], arr[4]);
+      initData(arr[0], arr[1], arr[2], arr[3], arr[4], arr[5]);
       startApp();
       hideSplash();
     }).catch(function (err) { showFatal(err); });
@@ -6522,6 +6764,16 @@
       scoutModeName: scoutModeName,
       actNationalCall: actNationalCall,
       actBest5Recruit: actBest5Recruit,
+      // v1.3.0: 영구결번
+      actRetiredInduct: actRetiredInduct,
+      retiredStatus: retiredStatus,
+      retiredMissingText: retiredMissingText,
+      findRetiredEntry: findRetiredEntry,
+      ownsRetiredCard: ownsRetiredCard,
+      retiredBodyHTML: retiredBodyHTML,
+      retiredPageHTML: retiredPageHTML,
+      RETIRED_COST: RETIRED_COST,
+      RETIRED_SEASON_KEY: RETIRED_SEASON_KEY,
       actShopBuy: actShopBuy,
       nationalStatus: nationalStatus,
       best5Status: best5Status,
@@ -6559,7 +6811,7 @@
         TRAIN_REQ: TRAIN_REQ, ENH_RATE_BASE: ENH_RATE_BASE, ENH_CARD_BONUS: ENH_CARD_BONUS,
         ENH_FAIL_BONUS: ENH_FAIL_BONUS, ENH_FAIL_CAP: ENH_FAIL_CAP, ENH_CRIT_BASE: ENH_CRIT_BASE, ENH_CRIT_DUP: ENH_CRIT_DUP,
         TYPE_SPEC: TYPE_SPEC, SET_POINT: SET_POINT, SCOUT: SCOUT, REWARD: REWARD, LIMIT_CARD_EXP: LIMIT_CARD_EXP,
-        PASS_DEFS: PASS_DEFS, PASS_MS_DAY: PASS_MS_DAY, SHOP_ITEMS: SHOP_ITEMS, NATIONAL_COST: NATIONAL_COST, BEST5_COST: BEST5_COST,
+        PASS_DEFS: PASS_DEFS, PASS_MS_DAY: PASS_MS_DAY, SHOP_ITEMS: SHOP_ITEMS, NATIONAL_COST: NATIONAL_COST, BEST5_COST: BEST5_COST, RETIRED_COST: RETIRED_COST,
         ENH_MAX_HARD: ENH_MAX_HARD, LB_MAX: LB_MAX, TOTAL_ROUNDS: TOTAL_ROUNDS,
         LINEUP_SLOTS: LINEUP_SLOTS, AI_SET_BONUS: AI_SET_BONUS, TEAM_POWER_K: TEAM_POWER_K, HOME_COURT: HOME_COURT, BASE_SCORE: BASE_SCORE,
         AI_POT_MULT: AI_POT_MULT, AI_ENH_OVR: AI_ENH_OVR, AI_TRAIN_OVR: AI_TRAIN_OVR
